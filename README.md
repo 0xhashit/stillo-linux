@@ -1,3 +1,5 @@
+<img src="docs/readme/icon.svg" width="96" height="96" alt="">
+
 # Stillo Linux
 
 The Stillo installation image: an Arch Linux based live system that boots straight into the [Stillo desktop](https://github.com/0xhashit/stillo-desktop) and opens the Stillo installer. It carries Firefox, the Stillo apps, yay for the AUR, media codecs and Stillo's automatic updates, drivers and backups.
