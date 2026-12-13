@@ -1,0 +1,54 @@
+# Stillo's GRUB theme: the logo is drawn into background.png, the entries sit in one column under it and the
+# chosen one is on a blue pill. iso/boot/make-assets draws the pictures and the fonts (Inter).
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#18181a"
+terminal-font: "Stillo Regular 16"
+terminal-box: "select_*.png"
+terminal-left: "10%"
+terminal-top: "10%"
+terminal-width: "80%"
+terminal-height: "80%"
+
++ boot_menu {
+    left = 50%-280
+    top = 44%
+    width = 560
+    height = 46%
+    item_font = "Stillo Regular 22"
+    selected_item_font = "Stillo Medium 22"
+    item_color = "#c7c7cc"
+    selected_item_color = "#ffffff"
+    item_height = 36
+    item_padding = 14
+    item_spacing = 22
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 0
+    top = 100%-84
+    width = 100%
+    height = 24
+    align = "center"
+    font = "Stillo Regular 16"
+    color = "#8e8e93"
+    text = "Starting automatically in %d s"
+}
+
++ label {
+    left = 0
+    top = 100%-52
+    width = 100%
+    height = 24
+    align = "center"
+    font = "Stillo Regular 16"
+    color = "#636366"
+    text = "Use the arrow keys to choose, Enter to start, E to change the boot options"
+}

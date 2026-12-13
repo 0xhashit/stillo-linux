@@ -1,0 +1,85 @@
+#!/bin/bash
+# Draws Stillo's boot pictures from the logo in branding/stillo/final and writes them where iso/build picks them up:
+#   iso/airootfs/usr/share/plymouth/themes/stillo   boot splash (live system and installed systems)
+#   iso/airootfs/usr/share/grub/themes/stillo       GRUB theme (the ISO's UEFI menu; the installer copies it to /boot)
+#   iso/boot/syslinux/splash.png                    the ISO's BIOS menu background
+# Needs rsvg-convert, magick (ImageMagick 7), grub-mkfont and Inter (Inter.ttc). Run it again after a logo change and
+# commit the results; iso/build does not run it.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(cd "$here/../.." && pwd)
+logo="$top/branding/stillo/final"
+plymouth="$here/../airootfs/usr/share/plymouth/themes/stillo"
+grub="$here/../airootfs/usr/share/grub/themes/stillo"
+inter=${INTER:-/usr/share/fonts/inter/Inter.ttc}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Neutral near-black, lighter in the middle, and macOS's blue.
+top_grey='#1f1f21' bottom_grey='#121213' blue='#0A84FF'
+
+background() { # width height output
+    magick -size "$1x$2" "gradient:$top_grey-$bottom_grey" \
+        \( -size "$1x$2" radial-gradient:'#ffffff0d'-'#ffffff00' \) -compose over -composite \
+        -depth 8 "PNG24:$3"
+}
+
+mkdir -p "$plymouth" "$grub" "$here/syslinux"
+
+# ---- Plymouth: the mark alone in the middle, a quiet spinner under it ----------------------------------------------
+rsvg-convert -w 112 -h 112 "$logo/stillo-mark-dark.svg" -o "$plymouth/watermark.png"
+# Twelve spokes that fade around the circle, like macOS's spinner; one frame per spoke step, three steps each.
+for frame in $(seq 0 35); do
+    spokes=""
+    for s in $(seq 0 11); do
+        age=$(( (s * 3 - frame + 36) % 36 ))
+        opacity=$(awk -v a="$age" 'BEGIN { printf "%.2f", 0.92 - a * 0.022 }')
+        spokes+="<rect x='15' y='2' width='2.6' height='8' rx='1.3' fill='#f5f5f7' opacity='$opacity' transform='rotate($((s * 30)) 16.3 16)'/>"
+    done
+    printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32.6 32">%s</svg>' "$spokes" > "$work/spin.svg"
+    rsvg-convert -w 28 -h 28 "$work/spin.svg" -o "$plymouth/$(printf 'throbber-%04d.png' $((frame + 1)))"
+done
+# The disk passphrase field: a rounded dark field, white dots, a small lock beside it.
+cat > "$work/entry.svg" << EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="36"><rect x=".5" y=".5" width="279" height="35" rx="10"
+ fill="#2c2c2e" stroke="#48484a"/></svg>
+EOF
+rsvg-convert "$work/entry.svg" -o "$plymouth/entry.png"
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="#f5f5f7"/></svg>' \
+    > "$work/bullet.svg"
+rsvg-convert "$work/bullet.svg" -o "$plymouth/bullet.png"
+cat > "$work/lock.svg" << EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="28" viewBox="0 0 24 28"><path d="M6 12V8a6 6 0 0 1 12 0v4"
+ fill="none" stroke="#f5f5f7" stroke-width="2.4"/><rect x="2" y="12" width="20" height="15" rx="4" fill="#f5f5f7"/></svg>
+EOF
+rsvg-convert "$work/lock.svg" -o "$plymouth/lock.png"
+
+# ---- GRUB: logo at the top, one column of entries, the chosen one on a blue pill ------------------------------------
+background 1920 1080 "$grub/background.png"
+rsvg-convert -h 88 "$logo/stillo-lockup-dark.svg" -o "$grub/logo.png"
+magick "$grub/background.png" "$grub/logo.png" -gravity north -geometry +0+250 -composite -depth 8 "PNG24:$grub/background.png"
+rm "$grub/logo.png"
+# The pill as nine pieces: GRUB stretches the middle ones to the entry's size.
+cat > "$work/pill.svg" << EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" rx="10" fill="$blue"/></svg>
+EOF
+rsvg-convert "$work/pill.svg" -o "$work/pill.png"
+mkfont() { grub-mkfont "$@" 2> >(grep -v 'unsupported font feature' >&2); }
+# GRUB reads only true-colour PNGs, so no palette images.
+crop() { magick "$work/pill.png" -crop "$1" +repage -define png:color-type=6 "PNG32:$grub/select_$2.png"; }
+# GRUB draws the edge pieces outside the entry, so theme.txt keeps item_spacing at least twice their size (10 px).
+crop 10x10+0+0 nw; crop 10x10+10+0 n; crop 10x10+20+0 ne
+crop 10x10+0+10 w; crop 10x10+10+10 c; crop 10x10+20+10 e
+crop 10x10+0+20 sw; crop 10x10+10+20 s; crop 10x10+20+20 se
+mkfont -i 0 -s 22 -n "Stillo Regular 22" -o "$grub/inter-regular-22.pf2" "$inter"
+mkfont -i 10 -s 22 -n "Stillo Medium 22" -o "$grub/inter-medium-22.pf2" "$inter"
+mkfont -i 0 -s 16 -n "Stillo Regular 16" -o "$grub/inter-regular-16.pf2" "$inter"
+
+# ---- syslinux (the ISO on BIOS): vesamenu draws at 640x480 -----------------------------------------------------------
+background 640 480 "$work/splash.png"
+rsvg-convert -h 44 "$logo/stillo-lockup-dark.svg" -o "$work/logo.png"
+magick "$work/splash.png" "$work/logo.png" -gravity north -geometry +0+92 -composite -depth 8 \
+    "PNG24:$here/syslinux/splash.png"
+
+echo "Boot pictures written."

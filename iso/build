@@ -164,6 +164,11 @@ while IFS= read -r -d '' file; do
     sed -i -e 's/Arch Linux/Stillo/g' -e 's/vmlinuz-linux\b/vmlinuz-linux-lts/g' \
         -e 's/initramfs-linux\.img/initramfs-linux-lts.img/g' "$file"
 done < <(find "$profile/syslinux" "$profile/efiboot" "$profile/grub" -type f ! -name '*.png' -print0)
+# Stillo's own boot menus: GRUB on UEFI with the GRUB theme the installed systems get, syslinux on BIOS.
+cp -a "$here/boot/syslinux/." "$profile/syslinux/"
+cp -a "$here/boot/grub/grub.cfg" "$profile/grub/"
+mkdir -p "$profile/grub/themes"
+cp -a "$here/airootfs/usr/share/grub/themes/stillo" "$profile/grub/themes/"
 # The Stillo version the image carries, for the installer and for bug reports.
 printf '%s\n' "$version" > "$profile/airootfs/etc/stillo-release"
 wants="$profile/airootfs/etc/systemd/system/multi-user.target.wants"

@@ -78,3 +78,15 @@ for d in /usr/lib/modules/*/; do
     v=$(basename "$d")
     [[ -f $d/modules.dep ]] && depmod "$v"
 done
+
+# Stillo's boot splash. The theme's pictures are in airootfs; the keyboard pictures come from Plymouth's own theme.
+# The live initramfs was built while the packages were installed, before this theme was the default, so build it again.
+for png in capslock.png keyboard.png keymap-render.png; do
+    if [[ -f /usr/share/plymouth/themes/spinner/$png ]]; then
+        cp -n "/usr/share/plymouth/themes/spinner/$png" /usr/share/plymouth/themes/stillo/
+    fi
+done
+mkdir -p /etc/plymouth
+printf '# Stillo boot splash. No delay, so no text shows before it.\n[Daemon]\nTheme=stillo\nShowDelay=0\n' \
+    > /etc/plymouth/plymouthd.conf
+mkinitcpio -P

@@ -1,0 +1,62 @@
+[Plymouth Theme]
+Name=Stillo
+Description=The Stillo mark on neutral grey with a quiet spinner. iso/boot/make-assets draws the pictures.
+ModuleName=two-step
+
+[two-step]
+Font=Inter 12
+TitleFont=Inter Light 26
+MonospaceFont=monospace 12
+ImageDir=/usr/share/plymouth/themes/stillo
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.6
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.6
+HorizontalAlignment=.5
+VerticalAlignment=.6
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.44
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x1f1f21
+BackgroundEndColor=0x121213
+ProgressBarBackgroundColor=0x3a3a3c
+ProgressBarForegroundColor=0x0a84ff
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false
+
+[updates]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Installing updates
+SubTitle=Keep your computer on
+
+[system-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Upgrading Stillo
+SubTitle=Keep your computer on
+
+[firmware-upgrade]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Updating firmware
+SubTitle=Keep your computer on
+
+[system-reset]
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Resetting Stillo
+SubTitle=Keep your computer on

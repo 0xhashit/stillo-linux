@@ -10,10 +10,11 @@ iso_application="Stillo live and install image"
 iso_version="$(date +%Y.%m.%d)"
 install_dir="stillo"
 buildmodes=('iso')
-bootmodes=('bios.syslinux' 'uefi.systemd-boot')
+# GRUB on UEFI so the menu can wear Stillo's theme; systemd-boot has no themes.
+bootmodes=('bios.syslinux' 'uefi.grub')
 arch="x86_64"
 # Room for the browser and the installer on the live overlay. quiet keeps the boot text short.
-kernel_params_x86_64="quiet cow_spacesize=2G"
+kernel_params_x86_64="quiet splash loglevel=3 rd.udev.log_level=3 cow_spacesize=2G"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
 # xz with the x86 filter (as archiso's own image uses) keeps the image under 2 GiB, one GitHub release file.
