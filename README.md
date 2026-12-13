@@ -10,7 +10,7 @@ The Stillo installation image: an Arch Linux based live system that boots straig
 
 ## Download
 
-Images are published under [Releases](../../releases). An image larger than 2 GB comes in parts; join them with `cat stillo-*.iso.part-* > stillo.iso` and check the result with `sha256sum -c` against the `.sha256` file. You need 2 GB of memory (4 GB works best) and a 10 GB disk.
+Images are published under [Releases](../../releases) as one `.iso` file with a `.sha256` file; check the download with `sha256sum -c stillo-*.iso.sha256`. You need 2 GB of memory (4 GB works best) and a 10 GB disk.
 
 ## Building
 
@@ -24,4 +24,4 @@ The image lands in `iso/out/`. Details, what is on the image and how to test it 
 
 ## Release workflow
 
-[Release ISO](.github/workflows/release-iso.yml) does the same on a GitHub runner, inside an Arch Linux container, and publishes the image as a release. Run it from the Actions tab (it builds `main` of every repository as a pre-release by default) or push a `v*` tag. It needs the repository secret `STILLO_SOURCES_TOKEN`, a token that can read the other private Stillo repositories.
+[Release ISO](.github/workflows/release-iso.yml) does the same on a GitHub runner, inside an Arch Linux container, and publishes the image as a release. A GitHub Release file must be under 2 GiB, so the run stops without publishing when the image is larger. Run it from the Actions tab (it builds `main` of every repository as a pre-release by default) or push a `v*` tag. It needs the repository secret `STILLO_SOURCES_TOKEN`, a token that can read the other private Stillo repositories.
