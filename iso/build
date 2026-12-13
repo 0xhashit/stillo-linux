@@ -11,7 +11,7 @@
 #                          # (STILLO_SKIP_PACKAGES=1 does the same)
 #
 # The image gets the newest stillo, stillo-terminal, stillo-monitor, stillo-greeter, stillo-calendar, stillo-updates,
-# stillo-drivers, stillo-files, stillo-backup, stillo-agent and stillo-apps packages of one build, and the AUR packages in iso/aur (yay). iso/out keeps the three newest images,
+# stillo-drivers, stillo-files, stillo-backup, stillo-agent and stillo-desktop packages of one build, and the AUR packages in iso/aur (yay). iso/out keeps the three newest images,
 # each with a .sha256 and a .packages list. When iso/publish.conf sets STILLO_PUBLISH_DEST, the image,
 # its .sha256 and .packages are rsynced there after a successful build.
 set -euo pipefail
@@ -25,7 +25,7 @@ out="$here/out"
 pkgdest="$tree/packaging/arch/out"
 releng=/usr/share/archiso/configs/releng
 names=(stillo stillo-terminal stillo-monitor stillo-greeter stillo-calendar stillo-updates stillo-drivers stillo-files stillo-backup
-       stillo-agent stillo-apps)
+       stillo-agent stillo-desktop)
 
 packages=auto
 [[ "${STILLO_SKIP_PACKAGES:-}" == 1 ]] && packages=reuse

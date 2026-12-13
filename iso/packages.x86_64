@@ -83,12 +83,12 @@ stillo-updates
 # Hardware detection and drivers: Settings > Drivers, driver modules kept in step with the kernels
 stillo-drivers
 # Files (the default file manager; poppler-glib shows PDFs in Quick Look), Backups (restic file backups, restore
-# points before updates on Btrfs) and Stillo Agent. Installed systems always keep them: stillo-apps needs them all.
+# points before updates on Btrfs) and Stillo Agent. Installed systems always keep them: stillo-desktop needs them all.
 stillo-files
 poppler-glib
 stillo-backup
 stillo-agent
-stillo-apps
+stillo-desktop
 pciutils
 usbutils
 arch-audit
