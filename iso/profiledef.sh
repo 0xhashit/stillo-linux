@@ -16,7 +16,8 @@ arch="x86_64"
 kernel_params_x86_64="quiet cow_spacesize=2G"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15')
+# xz with the x86 filter (as archiso's own image uses) keeps the image under 2 GiB, one GitHub release file.
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/etc/gshadow"]="0:0:400"

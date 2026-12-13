@@ -3,9 +3,8 @@
 
 # Boot and the base Arch system
 base
-# Two kernels: the installer keeps the one chosen (long-term support by default) and removes the other.
-# The live image boots linux.
-linux
+# One kernel, long-term support, which the live image boots and the installer keeps by default. The installer
+# downloads linux when Latest is chosen.
 linux-lts
 linux-firmware
 sof-firmware
@@ -60,11 +59,11 @@ xorg-server
 xorg-xinit
 xorg-xauth
 xf86-video-vesa
-# Intel Macs (2012-2017): Broadcom's wl for the BCM4360 Wi-Fi the open drivers cannot run, built by DKMS for both
-# kernels while the image is made (etc/modprobe.d keeps the open drivers working elsewhere; the installer keeps wl
-# only where it is used), and fan control (mbpfan, from iso/aur; it only starts where Apple's SMC is)
+# Intel Macs (2012-2017): Broadcom's wl for the BCM4360 Wi-Fi the open drivers cannot run. DKMS builds it while the
+# image is made; customize_airootfs.sh keeps the module and removes DKMS and the headers to save space (the installer
+# has Drivers download them on Macs that use wl). etc/modprobe.d keeps the open drivers working elsewhere. Fan
+# control: mbpfan, from iso/aur; it only starts where Apple's SMC is.
 broadcom-wl-dkms
-linux-headers
 linux-lts-headers
 mbpfan
 # Clipboard, display resizing and shutdown when running in a virtual machine
@@ -133,7 +132,6 @@ zip
 unzip
 7zip
 parole
-epiphany
 # Firefox plays Netflix and other DRM streaming (Widevine, turned on in /usr/lib/firefox/defaults/pref/stillo.js)
 firefox
 orage
@@ -143,7 +141,6 @@ gnome-logs
 xdg-user-dirs
 xdg-utils
 noto-fonts
-noto-fonts-cjk
 noto-fonts-emoji
 ttf-liberation
 hunspell

@@ -52,6 +52,11 @@ AUR items and any More Packages name that is not in the Arch repositories with y
 temporary `/etc/sudoers.d/zz-stillo-installer-aur` rule (it must sort after the stock `wheel` rule) that it removes
 afterwards.
 
+Size: the image stays under 2 GiB so it is one file on a GitHub release (the release workflow refuses larger ones).
+It has one kernel (linux-lts) and no CJK fonts or kernel headers; the installer downloads linux when Latest is chosen
+and noto-fonts-cjk for Chinese, Japanese or Korean, and Drivers adds broadcom-wl-dkms on Macs that use wl. The
+squashfs is xz. Check `ls -l iso/out` before publishing.
+
 Requirements: 2 GB of memory for the live system (4 GB works best; below about 1.8 GB a greetd drop-in shows a
 message instead of starting the desktop, `stillo.nomemcheck` on the kernel line skips it) and a 10 GB disk (the
 system takes about 5 GB; the swap file shrinks on small disks). Without GPU rendering (a VM without 3D) the desktop

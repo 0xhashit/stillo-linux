@@ -159,9 +159,10 @@ rm -rf "$profile"
 mkdir -p "$profile"
 cp -a "$releng/syslinux" "$releng/efiboot" "$releng/grub" "$profile/"
 cp -a "$here/profiledef.sh" "$here/packages.x86_64" "$here/airootfs" "$profile/"
-# Boot menus shipped with archiso still say Arch Linux.
+# Boot menus shipped with archiso still say Arch Linux, and start linux; the image has only linux-lts.
 while IFS= read -r -d '' file; do
-    sed -i 's/Arch Linux/Stillo/g' "$file"
+    sed -i -e 's/Arch Linux/Stillo/g' -e 's/vmlinuz-linux\b/vmlinuz-linux-lts/g' \
+        -e 's/initramfs-linux\.img/initramfs-linux-lts.img/g' "$file"
 done < <(find "$profile/syslinux" "$profile/efiboot" "$profile/grub" -type f ! -name '*.png' -print0)
 # The Stillo version the image carries, for the installer and for bug reports.
 printf '%s\n' "$version" > "$profile/airootfs/etc/stillo-release"

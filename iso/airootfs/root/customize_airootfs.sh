@@ -62,3 +62,19 @@ command = "/usr/local/bin/stillo-live-session"
 user = "live"
 EOF
 fi
+
+# Broadcom's wl for older Macs: DKMS built it for the image's kernel. Keep the module where depmod finds it and
+# remove DKMS, the kernel headers and the build tools' copy of the source, about 300 MB unpacked. The installer has
+# Drivers install broadcom-wl-dkms again on a Mac that uses wl, and drops this copy elsewhere.
+for ko in /usr/lib/modules/*/updates/dkms/wl.ko*; do
+    [[ -e $ko ]] || continue
+    v=${ko#/usr/lib/modules/}; v=${v%%/*}
+    install -Dm644 "$ko" "/usr/lib/modules/$v/stillo/${ko##*/}"
+done
+if pacman -Qq broadcom-wl-dkms &>/dev/null; then
+    pacman -Rns --noconfirm broadcom-wl-dkms linux-lts-headers
+fi
+for d in /usr/lib/modules/*/; do
+    v=$(basename "$d")
+    [[ -f $d/modules.dep ]] && depmod "$v"
+done
