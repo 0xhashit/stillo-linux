@@ -1,7 +1,7 @@
 # Builds the Stillo ISO from the private Stillo repositories and publishes it as a GitHub Release.
 #
-# Needs one repository secret, STILLO_SOURCES_TOKEN: a token that can read stillo-desktop and the app
-# repositories (a fine-grained token with Contents: read on them is enough).
+# STILLO_SOURCES_TOKEN (optional): a token that can read stillo-desktop and the app repositories while they are
+# private (a fine-grained token with Contents: read on them is enough). Public repositories need none.
 #
 # GitHub Release assets must be under 2 GiB each. The image is published as one file, so the run fails, without
 # publishing anything, when the image is too big (trim iso/packages.x86_64 then).
@@ -49,10 +49,6 @@ jobs:
           STILLO_OWNER: ${{ github.repository_owner }}
           STILLO_REF: ${{ inputs.ref || 'main' }}
         run: |
-          if [ -z "$STILLO_SOURCES_TOKEN" ]; then
-            echo "::error::Add the STILLO_SOURCES_TOKEN secret: a token that can read the private Stillo repositories."
-            exit 1
-          fi
           stillo-linux/tools/assemble-tree "$GITHUB_WORKSPACE/tree"
 
       - name: Build the packages and the ISO (Arch container)
