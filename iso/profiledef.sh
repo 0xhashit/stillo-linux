@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+# Archiso profile for the Stillo image. The live session is the Stillo desktop
+# with stillo-installer opened on top.
+
+iso_name="stillo"
+iso_label="STILLO"
+iso_publisher="Stillo <https://stillo.org>"
+iso_application="Stillo live and install image"
+iso_version="$(date +%Y.%m.%d)"
+install_dir="stillo"
+buildmodes=('iso')
+bootmodes=('bios.syslinux' 'uefi.systemd-boot')
+arch="x86_64"
+# Room for the browser and the installer on the live overlay. quiet keeps the boot text short.
+kernel_params_x86_64="quiet cow_spacesize=2G"
+pacman_conf="pacman.conf"
+airootfs_image_type="squashfs"
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15')
+file_permissions=(
+  ["/etc/shadow"]="0:0:400"
+  ["/etc/gshadow"]="0:0:400"
+  ["/root"]="0:0:750"
+  ["/usr/local/bin/stillo-live-session"]="0:0:755"
+  ["/usr/local/bin/stillo-live-memory-check"]="0:0:755"
+  ["/usr/local/bin/stillo-live-setup"]="0:0:755"
+)

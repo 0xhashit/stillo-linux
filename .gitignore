@@ -1,0 +1,19 @@
+# Build output of iso/build: never commit images, package repositories or the work tree.
+/iso/work/
+/iso/out/
+/iso/repo/
+/iso/publish.conf
+/tree/
+/release/
+*.iso
+*.iso.part-*
+*.pkg.tar.zst
+*.qcow2
+*.img
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*

@@ -1,0 +1,5 @@
+# Stillo images open web links in Firefox, which plays DRM streaming; Web is next when Firefox was left out.
+[Default Applications]
+text/html=firefox.desktop;org.gnome.Epiphany.desktop;
+x-scheme-handler/http=firefox.desktop;org.gnome.Epiphany.desktop;
+x-scheme-handler/https=firefox.desktop;org.gnome.Epiphany.desktop;

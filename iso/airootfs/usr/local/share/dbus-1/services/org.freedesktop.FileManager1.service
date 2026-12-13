@@ -1,0 +1,5 @@
+# Stillo Linux: "Show in folder" in browsers and other apps opens Stillo Files (the image has no other file manager).
+# Under /usr/local so a file manager package can still install its own copy in /usr/share without a conflict.
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=/usr/bin/stillo-files --gapplication-service

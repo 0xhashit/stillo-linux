@@ -1,0 +1,13 @@
+[Unit]
+Description=Stillo live account
+Before=greetd.service
+After=systemd-user-sessions.service
+ConditionPathExists=/etc/stillo-live
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/stillo-live-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs inside an archlinux container (privileged) with the assembled tree at /tree:
+# builds every Stillo package, then the ISO, which lands in /tree/iso/out.
+set -euo pipefail
+tree=${1:-/tree}
+
+echo "::group::Pacman setup"
+pacman-key --init
+pacman-key --populate archlinux
+# Fewer, faster mirrors than the container's default list.
+cat > /etc/pacman.d/mirrorlist <<'MIRRORS'
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
+Server = https://ftp.fau.de/archlinux/$repo/os/$arch
+MIRRORS
+sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/' /etc/pacman.conf
+pacman -Syu --noconfirm --needed base-devel git archiso sudo rsync
+# What the PKGBUILD needs to build (version limits dropped: pacman -S takes names).
+mapfile -t deps < <(cd "$tree/packaging/arch" && bash -c 'source ./PKGBUILD >/dev/null; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' | sed 's/[<>=].*//' | sort -u)
+pacman -S --noconfirm --needed "${deps[@]}"
+echo "::endgroup::"
+
+# makepkg refuses root; a builder account makes the packages, root runs mkarchiso.
+id builder >/dev/null 2>&1 || useradd -m builder
+echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+chown -R builder: "$tree"
+
+echo "::group::Stillo packages"
+su builder -c "cd '$tree' && STILLO_JOBS=\$(nproc) packaging/arch/build-package --noconfirm"
+echo "::endgroup::"
+
+echo "::group::AUR packages on the image"
+# The same names iso/build looks for in iso/work/aur, so it does not run makepkg as root.
+su builder -s /bin/bash -c '
+set -euo pipefail
+here="'"$tree"'/iso"; work="$here/work"; aurdest="$work/aur"
+mkdir -p "$aurdest" "$work/aur-src"
+for recipe in "$here"/aur/*/PKGBUILD; do
+    [[ -f "$recipe" ]] || continue
+    name=$(basename "$(dirname "$recipe")")
+    ver=$(source "$recipe" >/dev/null 2>&1; printf "%s-%s" "$pkgver" "$pkgrel")
+    build="$work/aur-build/$name"; rm -rf "$build"; mkdir -p "$build"
+    cp -a "$(dirname "$recipe")/." "$build/"
+    (cd "$build" && PKGDEST="$aurdest" SRCDEST="$work/aur-src" BUILDDIR="$build/build" PKGEXT=.pkg.tar.zst \
+        makepkg --force --cleanbuild --nodeps --noconfirm)
+    ls "$aurdest/$name-$ver-x86_64.pkg.tar.zst"
+done'
+echo "::endgroup::"
+
+echo "::group::ISO"
+"$tree/iso/build" --reuse
+echo "::endgroup::"
+ls -l "$tree/iso/out"

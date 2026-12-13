@@ -1,0 +1,4 @@
+# Copy this file to iso/publish.conf. iso/build uploads the ISO after it is built.
+# The destination is an rsync target. SSH uses your own keys; do not put passwords here.
+#
+# STILLO_PUBLISH_DEST='user@stillo.org:/var/www/stillo/images/'

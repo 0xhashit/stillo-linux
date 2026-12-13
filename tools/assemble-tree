@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Put the Stillo sources back together in one tree, the layout the packaging and the ISO build expect:
+# stillo-desktop, with each app repository and this one's iso/ laid over it at the same paths.
+#
+#   tools/assemble-tree <dir>              # clone into <dir> (git's own credentials, e.g. gh auth setup-git)
+#   STILLO_SOURCES_TOKEN=... tools/assemble-tree <dir>   # in CI: a token that can read the private repositories
+#   STILLO_REF=main tools/assemble-tree <dir>            # branch or tag to take from every repository
+#
+# Then:  <dir>/packaging/arch/build-package   and   <dir>/iso/build --reuse
+set -euo pipefail
+
+dest=${1:?usage: tools/assemble-tree <dir>}
+owner=${STILLO_OWNER:-0xhashit}
+ref=${STILLO_REF:-main}
+here=$(cd "$(dirname "$0")/.." && pwd)
+apps=(stillo-files stillo-monitor stillo-terminal stillo-backup stillo-agent stillo-drivers)
+
+git_auth=()
+if [[ -n "${STILLO_SOURCES_TOKEN:-}" ]]; then
+    basic=$(printf 'x-access-token:%s' "$STILLO_SOURCES_TOKEN" | base64 -w0)
+    git_auth=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic")
+fi
+
+clone() {
+    git "${git_auth[@]}" clone -q --depth 1 --branch "$ref" "https://github.com/$owner/$1.git" "$2"
+}
+
+[[ -e "$dest" ]] && { echo "$dest already exists" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "== stillo-desktop"
+clone stillo-desktop "$dest"
+for app in "${apps[@]}"; do
+    echo "== $app"
+    clone "$app" "$work/$app"
+    # Only the folders: each app's README, meson.build and PKGBUILD at the top are for building it on its own.
+    for d in src data docs; do
+        [[ -d "$work/$app/$d" ]] || continue
+        rsync -a --exclude=/readme "$work/$app/$d/" "$dest/$d/"
+    done
+done
+echo "== stillo-linux (iso/)"
+rsync -a "$here/iso/" "$dest/iso/"
+echo "Assembled in $dest"

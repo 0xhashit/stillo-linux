@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Build a bootable Stillo image and write it to iso/out.
+#
+# The live system boots into the Stillo desktop and opens the installer.
+# mkarchiso runs as your user, inside a user namespace. Installing the archiso
+# package on the machine is the step that needs root.
+#
+#   iso/build              # rebuild the Stillo packages if the tree changed, then the image
+#   iso/build --rebuild    # always rebuild the packages first
+#   iso/build --reuse      # use the newest packages in packaging/arch/out as they are
+#                          # (STILLO_SKIP_PACKAGES=1 does the same)
+#
+# The image gets the newest stillo, stillo-terminal, stillo-monitor, stillo-greeter, stillo-calendar, stillo-updates,
+# stillo-drivers, stillo-files, stillo-backup, stillo-agent and stillo-apps packages of one build, and the AUR packages in iso/aur (yay). iso/out keeps the three newest images,
+# each with a .sha256 and a .packages list. When iso/publish.conf sets STILLO_PUBLISH_DEST, the image,
+# its .sha256 and .packages are rsynced there after a successful build.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+tree=$(cd "$here/.." && pwd)
+repo="$here/repo"
+work="$here/work"
+profile="$work/profile"
+out="$here/out"
+pkgdest="$tree/packaging/arch/out"
+releng=/usr/share/archiso/configs/releng
+names=(stillo stillo-terminal stillo-monitor stillo-greeter stillo-calendar stillo-updates stillo-drivers stillo-files stillo-backup
+       stillo-agent stillo-apps)
+
+packages=auto
+[[ "${STILLO_SKIP_PACKAGES:-}" == 1 ]] && packages=reuse
+for arg in "$@"; do
+    case "$arg" in
+        --rebuild) packages=rebuild ;;
+        --reuse) packages=reuse ;;
+        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $arg (see iso/build --help)" >&2; exit 2 ;;
+    esac
+done
+
+if [[ ! -x /usr/bin/mkarchiso ]]; then
+    echo "archiso is not installed. Install it with:  sudo pacman -S --needed archiso" >&2
+    exit 1
+fi
+if [[ ! -d "$releng/syslinux" || ! -d "$releng/efiboot" ]]; then
+    echo "archiso's boot files are missing in $releng" >&2
+    exit 1
+fi
+
+# One image build at a time: a second one would delete the first one's work tree.
+mkdir -p "$work"
+exec 8>"$work/.lock"
+if ! flock -n 8; then
+    echo "Another image build is running; waiting for it to finish..." >&2
+    flock 8
+fi
+
+# The root, the squashfs and the image need about 8 GB at once.
+free_kb=$(df -Pk "$here" | awk 'NR==2 {print $4}')
+if (( free_kb < 8 * 1024 * 1024 )); then
+    echo "Only $((free_kb / 1024)) MB free under $here; the build needs about 8 GB." >&2
+    exit 1
+fi
+
+# The version inside a package file name: name-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst
+pkg_version() {
+    local base=${1##*/}
+    base=${base#"$2"-}
+    base=${base%-*.pkg.tar.zst}
+    printf '%s\n' "$base"
+}
+
+# The newest file of package $1 in $pkgdest, compared by version, not by date.
+newest_pkg() {
+    local name=$1 best="" best_ver="" file ver
+    shopt -s nullglob
+    for file in "$pkgdest/$name"-[0-9]*-x86_64.pkg.tar.zst; do
+        ver=$(pkg_version "$file" "$name")
+        if [[ -z "$best" ]] || (( $(vercmp "$ver" "$best_ver") > 0 )); then
+            best=$file best_ver=$ver
+        fi
+    done
+    shopt -u nullglob
+    printf '%s\n' "$best"
+}
+
+# True when a source file changed after the newest desktop package was built.
+tree_changed() {
+    local newest
+    newest=$(newest_pkg stillo)
+    [[ -z "$newest" ]] && return 0
+    [[ -n $(find "$tree" \
+        \( -path "$tree/.vm" -o -path "$tree/.agents" -o -path "$tree/iso" -o -path "$tree/website" \
+           -o -path "$tree/build" -o -path "$tree/build-*" -o -path "$tree/packaging/arch/out" \
+           -o -path "$tree/src/installer/screenshots" -o -name __pycache__ -o -name .git \) -prune \
+        -o -type f -newer "$newest" ! -path "$tree/packaging/arch/PKGBUILD" -print -quit) ]]
+}
+
+case "$packages" in
+    rebuild) build=1 ;;
+    reuse) build=0 ;;
+    auto) if tree_changed; then build=1; else build=0; fi ;;
+esac
+if (( build )); then
+    echo "== Building Stillo packages from the current tree"
+    "$tree/packaging/arch/build-package"
+else
+    echo "== Using the Stillo packages already built (the tree has not changed since)"
+fi
+
+echo "== Refreshing the image package repository"
+picked=()
+version=""
+for name in "${names[@]}"; do
+    file=$(newest_pkg "$name")
+    if [[ -z "$file" ]]; then
+        echo "No $name package in $pkgdest. Run packaging/arch/build-package, or iso/build --rebuild." >&2
+        exit 1
+    fi
+    ver=$(pkg_version "$file" "$name")
+    if [[ -z "$version" ]]; then
+        version=$ver
+    elif [[ "$ver" != "$version" ]]; then
+        echo "The newest $name ($ver) is not from the same build as stillo ($version)." >&2
+        echo "Rebuild all of them with:  iso/build --rebuild" >&2
+        exit 1
+    fi
+    picked+=("$file")
+done
+# AUR packages the image carries (yay), built from the reviewed recipes in iso/aur. A version is built once and
+# kept in work/aur; a new pkgver or pkgrel in the recipe builds again.
+aurdest="$work/aur"
+mkdir -p "$aurdest" "$work/aur-src"
+for recipe in "$here"/aur/*/PKGBUILD; do
+    [[ -f "$recipe" ]] || continue
+    aurname=$(basename "$(dirname "$recipe")")
+    aurver=$(source "$recipe" >/dev/null 2>&1; printf '%s-%s' "$pkgver" "$pkgrel")
+    aurfile="$aurdest/$aurname-$aurver-x86_64.pkg.tar.zst"
+    if [[ ! -f "$aurfile" ]]; then
+        echo "== Building $aurname $aurver from iso/aur"
+        aurbuild="$work/aur-build/$aurname"
+        rm -rf "$aurbuild"
+        mkdir -p "$aurbuild"
+        cp -a "$(dirname "$recipe")/." "$aurbuild/"
+        (cd "$aurbuild" && PKGDEST="$aurdest" SRCDEST="$work/aur-src" BUILDDIR="$aurbuild/build" PKGEXT=.pkg.tar.zst \
+            makepkg --force --cleanbuild --nodeps --noconfirm)
+        find "$aurdest" -name "$aurname-[0-9]*.pkg.tar.zst" ! -name "${aurfile##*/}" -delete
+    fi
+    picked+=("$aurfile")
+done
+rm -rf "$repo"
+mkdir -p "$repo"
+cp -f "${picked[@]}" "$repo/"
+repo-add -q "$repo/stillo.db.tar.zst" "$repo"/*.pkg.tar.zst
+echo "   Stillo $version"
+
+echo "== Assembling the live profile"
+rm -rf "$profile"
+mkdir -p "$profile"
+cp -a "$releng/syslinux" "$releng/efiboot" "$releng/grub" "$profile/"
+cp -a "$here/profiledef.sh" "$here/packages.x86_64" "$here/airootfs" "$profile/"
+# Boot menus shipped with archiso still say Arch Linux.
+while IFS= read -r -d '' file; do
+    sed -i 's/Arch Linux/Stillo/g' "$file"
+done < <(find "$profile/syslinux" "$profile/efiboot" "$profile/grub" -type f ! -name '*.png' -print0)
+# The Stillo version the image carries, for the installer and for bug reports.
+printf '%s\n' "$version" > "$profile/airootfs/etc/stillo-release"
+wants="$profile/airootfs/etc/systemd/system/multi-user.target.wants"
+mkdir -p "$wants"
+ln -sfn ../stillo-live-setup.service "$wants/stillo-live-setup.service"
+ln -sfn ../pacman-init.service "$wants/pacman-init.service"
+ln -sfn /usr/lib/systemd/system/NetworkManager.service "$wants/NetworkManager.service"
+ln -sfn /usr/lib/systemd/system/greetd.service "$wants/greetd.service"
+ln -sfn /usr/lib/systemd/system/bluetooth.service "$wants/bluetooth.service"
+ln -sfn /usr/lib/systemd/system/systemd-timesyncd.service "$wants/systemd-timesyncd.service"
+ln -sfn /usr/lib/systemd/system/power-profiles-daemon.service "$wants/power-profiles-daemon.service"
+timers="$profile/airootfs/etc/systemd/system/timers.target.wants"
+mkdir -p "$timers"
+ln -sfn /usr/lib/systemd/system/paccache.timer "$timers/paccache.timer"
+ln -sfn /usr/lib/systemd/system/fstrim.timer "$timers/fstrim.timer"
+# A private download cache. The machine's /var/cache/pacman/pkg holds Manjaro
+# packages whose filenames match Arch's, and pacman then rejects the signatures.
+mkdir -p "$work/cache"
+sed -e "s|^Server = file://.*|Server = file://$repo|" \
+    -e "/^\[options\]/a CacheDir = $work/cache" \
+    "$here/pacman.conf" > "$profile/pacman.conf"
+chmod 755 "$profile/airootfs/root/customize_airootfs.sh" \
+    "$profile/airootfs/usr/local/bin/stillo-live-session" \
+    "$profile/airootfs/usr/local/bin/stillo-live-memory-check" \
+    "$profile/airootfs/usr/local/bin/stillo-live-setup"
+
+echo "== Building the image"
+# The previous root is owned by ids from the build namespace, so a normal rm cannot delete it.
+if [[ -d "$work/mkarchiso" ]]; then
+    unshare --map-auto --map-root-user -- rm -rf "$work/mkarchiso"
+fi
+mkdir -p "$out"
+mkarchiso -v -w "$work/mkarchiso" -o "$out" "$profile"
+
+iso=$(ls -t "$out"/stillo-*-x86_64.iso | head -n1)
+(cd "$out" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
+pkglist="$work/mkarchiso/iso/stillo/pkglist.x86_64.txt"
+if [[ -f "$pkglist" ]]; then
+    cp -f "$pkglist" "$iso.packages"
+fi
+# Keep the three newest images.
+ls -t "$out"/stillo-*-x86_64.iso | tail -n +4 | while IFS= read -r old; do
+    rm -f -- "$old" "$old.sha256" "$old.packages"
+done
+# The cache only needs what this build used.
+if command -v paccache >/dev/null; then
+    paccache -q -r -k 1 -c "$work/cache" || true
+fi
+
+echo
+echo "Image:   $iso"
+echo "Stillo:  $version"
+echo "Size:    $(du -h "$iso" | cut -f1)"
+echo "Live sign-in, if the desktop is not already open: live / live"
+
+if [[ -f "$here/publish.conf" ]]; then
+    # shellcheck disable=SC1091
+    source "$here/publish.conf"
+fi
+if [[ -n "${STILLO_PUBLISH_DEST:-}" ]]; then
+    echo "== Publishing to $STILLO_PUBLISH_DEST"
+    publish=("$iso" "$iso.sha256")
+    [[ -f "$iso.packages" ]] && publish+=("$iso.packages")
+    rsync -a --info=progress2 "${publish[@]}" "$STILLO_PUBLISH_DEST"
+fi

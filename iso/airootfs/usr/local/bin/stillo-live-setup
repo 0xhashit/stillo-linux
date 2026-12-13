@@ -1,0 +1,9 @@
+#!/bin/bash
+# Create the temporary live account. The installer removes it from the installed system.
+if ! id live &>/dev/null; then
+    useradd -m -G wheel -s /bin/bash live
+    echo 'live:live' | chpasswd
+fi
+install -d -m 0750 /etc/sudoers.d
+echo '%wheel ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/live
+chmod 0440 /etc/sudoers.d/live

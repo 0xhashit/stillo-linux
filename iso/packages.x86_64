@@ -1,0 +1,166 @@
+# Live system and the system the installer copies onto the disk.
+# One package name per line. Comments are ignored by mkarchiso.
+
+# Boot and the base Arch system
+base
+# Two kernels: the installer keeps the one chosen (long-term support by default) and removes the other.
+# The live image boots linux.
+linux
+linux-lts
+linux-firmware
+sof-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+edk2-shell
+memtest86+
+memtest86+-efi
+grub
+efibootmgr
+
+# What the installer runs while it partitions, copies, and boots the new system
+arch-install-scripts
+btrfs-progs
+cryptsetup
+dosfstools
+e2fsprogs
+exfatprogs
+xfsprogs
+gptfdisk
+parted
+ntfs-3g
+squashfs-tools
+rsync
+sudo
+
+# Network, sound, power, graphics
+networkmanager
+network-manager-applet
+networkmanager-openvpn
+wpa_supplicant
+wireless-regdb
+bluez
+bluez-utils
+blueman
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+pavucontrol
+upower
+power-profiles-daemon
+mesa
+vulkan-radeon
+vulkan-intel
+vulkan-nouveau
+alsa-utils
+xorg-server
+xorg-xinit
+xorg-xauth
+xf86-video-vesa
+# Intel Macs (2012-2017): Broadcom's wl for the BCM4360 Wi-Fi the open drivers cannot run, built by DKMS for both
+# kernels while the image is made (etc/modprobe.d keeps the open drivers working elsewhere; the installer keeps wl
+# only where it is used), and fan control (mbpfan, from iso/aur; it only starts where Apple's SMC is)
+broadcom-wl-dkms
+linux-headers
+linux-lts-headers
+mbpfan
+# Clipboard, display resizing and shutdown when running in a virtual machine
+spice-vdagent
+qemu-guest-agent
+
+# Stillo desktop, terminal, login screen, calendar, and the installer
+stillo
+stillo-terminal
+stillo-monitor
+stillo-greeter
+stillo-calendar
+# Stillo Linux updates: automatic security updates, Software Update in Settings, restart prompts
+stillo-updates
+# Hardware detection and drivers: Settings > Drivers, driver modules kept in step with the kernels
+stillo-drivers
+# Files (the default file manager; poppler-glib shows PDFs in Quick Look), Backups (restic file backups, restore
+# points before updates on Btrfs) and Stillo Agent. Installed systems always keep them: stillo-apps needs them all.
+stillo-files
+poppler-glib
+stillo-backup
+stillo-agent
+stillo-apps
+pciutils
+usbutils
+arch-audit
+kernel-modules-hook
+kexec-tools
+libnotify
+greetd
+accountsservice
+gjs
+python-gobject
+python-cairo
+libsoup3
+libcanberra
+xclip
+wf-recorder
+ffmpeg
+gst-plugins-good
+gst-libav
+# Every common video and audio format, in GStreamer apps (Parole, Web) as well as ffmpeg ones
+gst-plugins-bad
+gst-plugins-ugly
+gst-plugin-pipewire
+# Hardware video decoding (VA-API). mesa covers AMD and nouveau; these add Intel, new and old.
+# NVIDIA's own driver brings libva-nvidia-driver from the installer's Apps page.
+gst-plugin-va
+intel-media-driver
+libva-intel-driver
+libva-utils
+xcompmgr
+
+# Everyday apps, the same set as the lab image
+tumbler
+gvfs
+gvfs-mtp
+gvfs-afc
+gvfs-smb
+mousepad
+galculator
+ristretto
+atril
+xarchiver
+zip
+unzip
+7zip
+parole
+epiphany
+# Firefox plays Netflix and other DRM streaming (Widevine, turned on in /usr/lib/firefox/defaults/pref/stillo.js)
+firefox
+orage
+gnome-disk-utility
+baobab
+gnome-logs
+xdg-user-dirs
+xdg-utils
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji
+ttf-liberation
+hunspell
+hunspell-en_us
+
+# A usable text console on the other virtual terminals
+nano
+less
+man-db
+man-pages
+usbutils
+pciutils
+bash-completion
+openssh
+git
+pacman-contrib
+
+# The AUR: yay (from the image's own repository, built from iso/aur/yay-bin) and what makepkg needs
+yay-bin
+base-devel

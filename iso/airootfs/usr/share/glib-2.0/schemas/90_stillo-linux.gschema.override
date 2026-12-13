@@ -1,0 +1,3 @@
+# Stillo Linux defaults (the image and installed systems): Files and Firefox in the dock.
+[org.stillo.dock]
+pinned-apps=['org.stillo.Files.desktop', 'firefox.desktop', 'org.xfce.mousepad.desktop', 'org.xfce.orage.desktop', 'org.stillo.Terminal.desktop', 'org.stillo.Settings.desktop']

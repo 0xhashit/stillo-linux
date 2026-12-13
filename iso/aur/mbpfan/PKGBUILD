@@ -1,0 +1,32 @@
+# Stillo Linux: fan control for Intel Macs, built from the upstream release (not in the Arch repositories).
+# Written for the image after reading the AUR mbpfan-git recipe; see ../README.md.
+pkgname=mbpfan
+pkgver=2.4.0
+pkgrel=1
+pkgdesc='Fan control daemon for Intel Apple MacBooks and iMacs (applesmc + coretemp)'
+arch=('x86_64')
+url='https://github.com/linux-on-mac/mbpfan'
+license=('GPL-3.0-or-later')
+depends=('glibc')
+backup=('etc/mbpfan.conf')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/linux-on-mac/mbpfan/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('e1cdcffaba52be215ae40a8568949190866d500d6ae2a1e96b71ab5372f3580b')
+
+build() {
+  cd "$pkgname-$pkgver"
+  make
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 bin/mbpfan "$pkgdir/usr/bin/mbpfan"
+  install -Dm644 mbpfan.conf "$pkgdir/etc/mbpfan.conf"
+  install -Dm644 mbpfan.service "$pkgdir/usr/lib/systemd/system/mbpfan.service"
+  sed -i 's|/usr/sbin/mbpfan|/usr/bin/mbpfan|' "$pkgdir/usr/lib/systemd/system/mbpfan.service"
+  # Only on Macs: without Apple's SMC the daemon exits, and Restart=always would start it every second.
+  install -d "$pkgdir/usr/lib/systemd/system/mbpfan.service.d"
+  printf '[Unit]\nConditionPathIsDirectory=/sys/devices/platform/applesmc.768\n' \
+    > "$pkgdir/usr/lib/systemd/system/mbpfan.service.d/stillo-mac-only.conf"
+  install -Dm644 mbpfan.8.gz "$pkgdir/usr/share/man/man8/mbpfan.8.gz"
+  install -Dm644 COPYING "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}
