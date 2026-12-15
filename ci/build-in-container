@@ -14,7 +14,7 @@ Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
 Server = https://ftp.fau.de/archlinux/$repo/os/$arch
 MIRRORS
 sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/' /etc/pacman.conf
-pacman -Syu --noconfirm --needed base-devel git archiso sudo rsync
+pacman -Syu --noconfirm --needed base-devel git archiso grub sudo rsync
 # What the PKGBUILD needs to build (version limits dropped: pacman -S takes names).
 mapfile -t deps < <(cd "$tree/packaging/arch" && bash -c 'source ./PKGBUILD >/dev/null; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' | sed 's/[<>=].*//' | sort -u)
 pacman -S --noconfirm --needed "${deps[@]}"
