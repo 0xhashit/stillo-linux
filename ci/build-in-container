@@ -14,7 +14,7 @@ Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
 Server = https://ftp.fau.de/archlinux/$repo/os/$arch
 MIRRORS
 sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/' /etc/pacman.conf
-pacman -Syu --noconfirm --needed base-devel git archiso grub sudo rsync
+pacman -Syu --noconfirm --needed base-devel git archiso grub sudo rsync python libisoburn libarchive squashfs-tools
 # What the PKGBUILD needs to build (version limits dropped: pacman -S takes names).
 mapfile -t deps < <(cd "$tree/packaging/arch" && bash -c 'source ./PKGBUILD >/dev/null; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' | sed 's/[<>=].*//' | sort -u)
 pacman -S --noconfirm --needed "${deps[@]}"
@@ -24,6 +24,10 @@ echo "::endgroup::"
 id builder >/dev/null 2>&1 || useradd -m builder
 echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 chown -R builder: "$tree"
+
+echo "::group::ISO verification tests"
+su builder -s /bin/bash -c "'$tree/iso/test-verify'"
+echo "::endgroup::"
 
 echo "::group::Stillo packages"
 su builder -c "cd '$tree' && STILLO_JOBS=\$(nproc) packaging/arch/build-package --noconfirm"

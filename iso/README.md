@@ -7,7 +7,7 @@ installer, `stillo-installer`.
 
 First time only:
 
-    sudo pacman -S --needed archiso
+    sudo pacman -S --needed archiso python libisoburn libarchive squashfs-tools
 
 Then, from the top of the tree:
 
@@ -18,18 +18,72 @@ What it does:
 1. Rebuilds the Stillo packages with `packaging/arch/build-package` when any file in the tree is newer than the
    newest `stillo` package in `packaging/arch/out/`. `iso/build --rebuild` always rebuilds them, and
    `iso/build --reuse` (or `STILLO_SKIP_PACKAGES=1`) never does.
-2. Picks the newest `stillo`, `stillo-terminal`, `stillo-greeter` and `stillo-calendar` by version and checks that all
-   four come from the same build. They go into a small pacman repository in `iso/repo/`.
+2. Picks the newest version of each Stillo desktop package, checks that they come from the same build
+   and puts the selected archives into a small pacman repository in `iso/repo/`.
 3. Assembles the profile in `iso/work/profile/` from archiso's `releng` boot files and this directory, and runs
    `mkarchiso` as your user. Downloads come from three Arch mirrors (see `pacman.conf`) into a private cache,
    `iso/work/cache/`, because Manjaro's cache has files with the same names and other signatures.
-4. Writes `iso/out/stillo-YYYY.MM.DD-x86_64.iso` with a `.sha256` and a `.packages` list. `iso/out/` keeps the
-   three newest images.
+4. Verifies the new image against the selected archives before replacing a same-day image,
+   pruning older builds or uploading anything. `iso/out/` keeps the three newest verified
+   `stillo-YYYY.MM.DD-x86_64.iso` images, each with a `.sha256` and a `.packages` list.
 
 The build needs about 8 GB free and holds a lock, so a second `iso/build` waits for the first.
 
 To upload each image after building, copy `publish.conf.example` to `publish.conf` and set
 `STILLO_PUBLISH_DEST`.
+
+## Local Stillo GTK builds
+
+Use the same `STILLO_GTK_PACKAGES` directory for the desktop and image.
+The local repository includes both GTK archives and the profile requests
+them explicitly. With the variable unset, the image uses Arch GTK.
+Switching between those modes triggers a desktop rebuild in automatic
+mode. Reuse requires matching desktop dependencies.
+
+```sh
+export STILLO_GTK_PACKAGES=../stillo-repos/gtk3/stillo/out
+packaging/arch/build-package
+iso/build --check-packages
+iso/build --reuse --local-only
+```
+
+`--check-packages` inspects existing desktop and GTK archives and exits
+before the image build. `--local-only` skips the publish configuration
+and upload even if a destination is set.
+
+For VM tests, `iso/build --reuse --gtk-lab` requires the GTK pair and writes to
+`iso/out/gtk-lab/`. It always skips publishing and keeps its three newest images
+separate from release builds. Pass the resulting ISO to
+`./vm/start stillo --verify-gtk --iso PATH` in the desktop checkout.
+
+## Verifying an image
+
+Every build runs `iso/verify`. To repeat the check as an ordinary user, keep
+the original ISO filename and both sidecars together. Use `--packages` with
+the directory of archives selected for **that build**. The next build replaces
+`iso/repo/`. Omit this option for a downloaded release without local archives.
+
+```sh
+iso/verify iso/out/stillo-YYYY.MM.DD-x86_64.iso --packages iso/repo
+iso/test-verify
+```
+
+The verifier checks the 2 GiB limit, ISO SHA-256, volume label and date, BIOS
+and UEFI boot entries, kernel, initramfs and embedded SquashFS SHA-512. The
+`.packages` file must match the ISO manifest byte for byte. Every name and
+version must match the live pacman database. With `--packages`, each archive's
+metadata must also match, including the complete desktop set and the paired
+GTK packages for fork builds.
+
+Release and lab images use Zstandard level 16 with 1 MiB blocks and duplicate
+detection disabled. The verifier checks these settings and streams all file
+data through `unsquashfs` without mounting the image or creating device nodes.
+`iso/test-verify` creates tiny temporary media for both GTK modes and exercises
+failure cases, including corrupt data with freshly recomputed checksums.
+These checks require Python, xorriso, bsdtar and squashfs-tools. From a desktop checkout, run
+`./vm/start stillo --check-install --iso PATH` to test an offline installation
+on a fresh virtual disk followed by a disk-only boot. Keep both sidecars
+beside the ISO. See `vm/README.md` for the guest checks.
 
 ## What is on the image
 
@@ -52,10 +106,9 @@ AUR items and any More Packages name that is not in the Arch repositories with y
 temporary `/etc/sudoers.d/zz-stillo-installer-aur` rule (it must sort after the stock `wheel` rule) that it removes
 afterwards.
 
-Size: the image stays under 2 GiB so it is one file on a GitHub release (the release workflow refuses larger ones).
-It has one kernel (linux-lts) and no CJK fonts or kernel headers; the installer downloads linux when Latest is chosen
-and noto-fonts-cjk for Chinese, Japanese or Korean, and Drivers adds broadcom-wl-dkms on Macs that use wl. The
-squashfs is xz. Check `ls -l iso/out` before publishing.
+The image stays below 2 GiB to fit in one GitHub release asset. It has one kernel (linux-lts)
+and omits CJK fonts and kernel headers. The installer downloads linux when Latest is chosen
+and noto-fonts-cjk for Chinese, Japanese or Korean. Drivers adds broadcom-wl-dkms on Macs that use wl.
 
 Requirements: 2 GB of memory for the live system (4 GB works best; below about 1.8 GB a greetd drop-in shows a
 message instead of starting the desktop, `stillo.nomemcheck` on the kernel line skips it) and a 10 GB disk (the
@@ -68,7 +121,13 @@ pacman keyring.
 
 ## Testing
 
-Boot the image in a private VM with a scratch disk, never on a real machine's disks:
+From the assembled Stillo tree, use `./vm/start stillo` to boot the newest image
+in a diskless live session. Use `./vm/start stillo --install` to attach its
+dedicated virtual install disk and `./vm/start stillo --disk` to boot that
+disk after installation. See `vm/README.md` in stillo-desktop for headless
+testing, package checks and the separate Ubuntu development guest.
+
+For a standalone ISO checkout, boot QEMU with a private scratch disk.
 
     qemu-img create -f qcow2 /tmp/stillo-test.qcow2 32G
     cp /usr/share/edk2/x64/OVMF_VARS.4m.fd /tmp/stillo-vars.fd

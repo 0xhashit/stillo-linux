@@ -1,0 +1,124 @@
+#!/bin/bash
+# Run as root inside a disposable amd64 build VM. Never touch the VM's own bootloader.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+suite=${1:?choose resolute, noble or trixie}
+case "$suite" in
+    noble|resolute) mirror=https://archive.ubuntu.com/ubuntu; key=ubuntu; areas='main universe restricted multiverse'
+        script=gutsy; security=https://security.ubuntu.com/ubuntu; kernel='linux-generic linux-firmware' ;;
+    trixie) mirror=https://deb.debian.org/debian; key=debian; areas='main contrib non-free non-free-firmware'
+        script=sid; security=https://deb.debian.org/debian-security; kernel='linux-image-amd64 firmware-linux firmware-iwlwifi' ;;
+    *) exit 2 ;;
+esac
+[[ $EUID == 0 && $(dpkg --print-architecture) == amd64 && ( $# == 1 || ( $# == 2 && $2 == --release ) ) ]]
+for tool in debootstrap grub-mkrescue mksquashfs xorriso mformat; do command -v "$tool" >/dev/null; done
+out="$PWD/iso/out"
+debs=$PWD/packaging/debian/out/$suite
+version=$(dpkg-deb -f "$(ls "$debs"/stillo-desktop_*.deb | sort -V | tail -1)" Version)
+[[ $version == *"~${suite}1" ]]
+work=$(mktemp -d /var/tmp/stillo-live.XXXXXX)
+root=$work/root
+iso=$work/iso
+cleanup() {
+    for name in proc sys dev; do
+        if mountpoint -q "$root/$name"; then umount "$root/$name" || return 1; fi
+    done
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir -p "$iso/live" "$iso/boot/grub" "$out"
+debootstrap --variant=minbase --include=ca-certificates --keyring="/usr/share/keyrings/$key-archive-keyring.gpg" \
+    "$suite" "$root" "$mirror" "/usr/share/debootstrap/scripts/$script"
+grep -qx "VERSION_CODENAME=$suite" "$root/etc/os-release"
+printf 'deb %s %s %s\ndeb %s %s-updates %s\ndeb %s %s-security %s\n' \
+    "$mirror" "$suite" "$areas" "$mirror" "$suite" "$areas" "$security" "$suite" "$areas" > "$root/etc/apt/sources.list"
+echo "$suite" > "$root/etc/stillo-base"
+touch "$root/etc/stillo-live"
+cache=/var/cache/stillo-live/$suite
+if [[ -d $cache ]]; then
+    cp -an "$cache/." "$root/var/cache/apt/archives/"
+fi
+printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"
+chmod 755 "$root/usr/sbin/policy-rc.d"
+mkdir -p "$root/packages"
+cp "$debs"/*_"$version"_*.deb "$root/packages/"
+install -Dm644 packaging/repo/keyring/stillo.gpg "$root/etc/apt/keyrings/stillo.gpg"
+enabled=no
+if [[ ${2:-} == --release ]]; then enabled=yes; fi
+cat > "$root/etc/apt/sources.list.d/stillo.sources" <<EOF
+Enabled: $enabled
+Types: deb
+URIs: https://stillo.org/repo/apt/
+Suites: $suite
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/stillo.gpg
+EOF
+mount --bind /dev "$root/dev"
+mount -t proc proc "$root/proc"
+mount -t sysfs -o ro sysfs "$root/sys"
+chroot "$root" /bin/bash -e -s -- "$kernel" "$enabled" "$version" <<'GUEST'
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -o APT::Update::Error-Mode=any -o Acquire::Languages=none
+if [ "$2" = yes ]; then
+    for package in /packages/*.deb; do
+        name=$(dpkg-deb -f "$package" Package)
+        [ "$(apt-cache policy "$name" | awk '/Candidate:/ {print $2}')" = "$3" ]
+        (cd /tmp && apt-get download "$name=$3" && cmp "$package" "/tmp/${package##*/}")
+    done
+fi
+apt-get -o Dpkg::Use-Pty=0 -y --no-install-recommends install $1 \
+    live-boot live-boot-initramfs-tools initramfs-tools grub-pc-bin grub-efi-amd64-bin grub2-common efibootmgr \
+    cryptsetup-initramfs keyboard-configuration console-setup locales sudo dbus-user-session libpam-systemd \
+    systemd-sysv systemd-resolved network-manager wpasupplicant bluez pipewire-pulse wireplumber rtkit \
+    gnome-keyring qemu-guest-agent libgl1-mesa-dri xserver-xorg-core xserver-xorg-input-libinput \
+    mousepad galculator ristretto atril xarchiver parole gnome-disk-utility baobab gnome-logs \
+    gjs xclip xinit xauth tzdata less /packages/*.deb
+dpkg-query -W -f='${Package} ${Version}\n' > /etc/stillo-image-packages
+getent passwd _greetd
+useradd -m -s /bin/bash live
+echo 'live ALL=(root) NOPASSWD: /usr/bin/stillo-installer --apply' > /etc/sudoers.d/stillo-live
+chmod 0440 /etc/sudoers.d/stillo-live
+visudo -cf /etc/sudoers.d/stillo-live
+echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen
+locale-gen
+echo LANG=en_US.UTF-8 > /etc/default/locale
+echo stillo-live > /etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 stillo-live\n' >/etc/hosts
+systemctl enable greetd NetworkManager systemd-resolved
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+update-initramfs -u -k all
+dpkg --audit
+GUEST
+umount "$root/proc" "$root/sys" "$root/dev"
+mkdir -p "$cache"
+find "$root/var/cache/apt/archives" -maxdepth 1 -name '*.deb' -exec mv -t "$cache" {} +
+cat > "$root/etc/greetd/config.toml" <<'EOF'
+[terminal]
+vt = 7
+[default_session]
+command = "agreety --cmd /bin/bash"
+user = "_greetd"
+[initial_session]
+command = "/usr/local/bin/stillo-live-session"
+user = "live"
+EOF
+sed '/Log in as  live/d' iso/airootfs/usr/local/bin/stillo-live-session > "$root/usr/local/bin/stillo-live-session"
+chmod 755 "$root/usr/local/bin/stillo-live-session"
+rm -rf "$root/packages" "$root/usr/sbin/policy-rc.d" "$root/var/lib/apt/lists/"* "$root/tmp/"* "$root/var/lib/dbus/machine-id"
+: > "$root/etc/machine-id"
+kernel=$(ls "$root"/boot/vmlinuz-* | sort -V |tail -1)
+cp "$kernel" "$iso/live/vmlinuz"
+cp "$root/boot/initrd.img-${kernel##*/vmlinuz-}" "$iso/live/initrd.img"
+cat > "$iso/boot/grub/grub.cfg" <<EOF
+set timeout=3
+menuentry 'Try or install Stillo ($suite)' {
+    linux /live/vmlinuz boot=live quiet
+    initrd /live/initrd.img
+}
+EOF
+mksquashfs "$root" "$iso/live/filesystem.squashfs" -noappend -comp zstd -processors 2 -no-progress
+name=stillo-$suite-$version-amd64.iso
+grub-mkrescue -o "$out/$name" "$iso"
+cp "$root/etc/stillo-image-packages" "$out/$name.packages"
+(cd "$out" && sha256sum "$name" > "$name.sha256")

@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Exercise iso/verify against tiny generated media. No mounts or root required."""
+
+import hashlib
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+
+
+VERIFY = Path(__file__).resolve().with_name("verify")
+DESKTOP = runpy.run_path(str(VERIFY))["DESKTOP"]
+GTK = {"stillo-gtk3": "3.24.53-1", "stillo-gtk-layer-shell": "3.24.53-1"}
+STOCK = {"gtk3": "3.24.53-1", "gtk-layer-shell": "0.10-1"}
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data if isinstance(data, bytes) else data.encode())
+
+
+class Verify(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.media = self.work / "media"
+        self.iso = self.work / "stillo-2026.01.01-x86_64.iso"
+        self.archives = self.work / "packages"
+        self.archives.mkdir()
+
+    def fixture(self, toolkit=GTK, *, label="STILLO", damaged=False, bad_hash=False,
+                stale_db=False, stale_archive=False):
+        packages = {name: "1.0-1" for name in DESKTOP} | toolkit
+        root = self.work / "root"
+        write(root / "etc/stillo-live", "live\n")
+        write(root / "etc/stillo-release", "1.0-1\n")
+        for binary in ("stillo-shell", "stillo-installer"):
+            write(root / "usr/bin" / binary, b"\x7fELF")
+        # A separate compressed block only the full stream check needs to read.
+        write(root / "data", bytes(range(256)) * 4096)
+        for name, version in packages.items():
+            db_version = "2.0-1" if name == "stillo" and stale_db else version
+            write(root / f"var/lib/pacman/local/{name}-{db_version}/desc",
+                  f"%NAME%\n{name}\n\n%VERSION%\n{db_version}\n\n")
+            if name in STOCK:
+                continue
+            if name == "stillo" and stale_archive:
+                version = "2.0-1"
+            info = f"pkgname = {name}\npkgver = {version}\narch = x86_64\n"
+            if name == "stillo" and toolkit == GTK:
+                info += "".join(f"depend = {item}\n" for item in GTK)
+            write(self.work / ".PKGINFO", info)
+            subprocess.run(["bsdtar", "--zstd", "-cf", self.archives / f"{name}.pkg.tar.zst",
+                            "-C", self.work, ".PKGINFO"], check=True)
+
+        tree = self.media / "stillo"
+        manifest = "".join(f"{n} {v}\n" for n, v in sorted(packages.items()))
+        write(tree / "version", "2026.01.01\n")
+        write(tree / "pkglist.x86_64.txt", manifest)
+        write(Path(f"{self.iso}.packages"), manifest)
+        for name in ("vmlinuz-linux-lts", "initramfs-linux-lts.img"):
+            write(tree / "boot/x86_64" / name, name)
+        for name in ("bios", "uefi"):
+            write(self.media / name, bytes(2048))
+
+        fs = tree / "x86_64/airootfs.sfs"
+        fs.parent.mkdir()
+        subprocess.run(["mksquashfs", root, fs, "-comp", "zstd", "-Xcompression-level", "16",
+                        "-b", "1M", "-no-duplicates", "-processors", "1", "-no-progress",
+                        "-quiet"], check=True)
+        if damaged:
+            data = fs.read_bytes()
+            block = data.index(b"\x28\xb5\x2f\xfd")
+            fs.write_bytes(data[:block] + b"\x00" + data[block + 1:])
+        sha = "0" * 128 if bad_hash else hashlib.sha512(fs.read_bytes()).hexdigest()
+        write(fs.with_suffix(".sha512"), f"{sha}  airootfs.sfs\n")
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-R", "-V", label, "-o", self.iso,
+                        "-b", "bios", "-no-emul-boot", "-boot-load-size", "4", "-eltorito-alt-boot",
+                        "-e", "uefi", "-no-emul-boot", self.media], check=True, capture_output=True)
+        sha = hashlib.sha256(self.iso.read_bytes()).hexdigest()
+        write(Path(f"{self.iso}.sha256"), f"{sha}  {self.iso.name}\n")
+
+    def verify(self, error=None):
+        result = subprocess.run([VERIFY, self.iso, "--packages", self.archives],
+                                text=True, capture_output=True)
+        if error is None:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+
+    def test_stillo_gtk(self):
+        self.fixture()
+        self.verify()
+        (self.archives / "stillo-gtk3.pkg.tar.zst").unlink()
+        self.verify("missing archives")
+
+    def test_stock_gtk(self):
+        self.fixture(STOCK)
+        self.verify()
+
+    def test_wrong_volume(self):
+        self.fixture(label="OTHER")
+        self.verify("wrong volume label")
+
+    def test_wrong_iso_hash(self):
+        self.fixture()
+        write(Path(f"{self.iso}.sha256"), "bad\n")
+        self.verify("ISO SHA-256")
+
+    def test_wrong_manifest(self):
+        self.fixture()
+        with Path(f"{self.iso}.packages").open("a") as file:
+            file.write("extra 1.0-1\n")
+        self.verify(".packages differs")
+
+    def test_wrong_archive_version(self):
+        self.fixture(stale_archive=True)
+        self.verify("stillo 2.0-1")
+
+    def test_wrong_live_database(self):
+        self.fixture(stale_db=True)
+        self.verify("live pacman database differs")
+
+    def test_wrong_squashfs_hash(self):
+        self.fixture(bad_hash=True)
+        self.verify("SquashFS SHA-512")
+
+    def test_unreadable_data_with_valid_checksums(self):
+        self.fixture(damaged=True)
+        self.verify("unsquashfs failed")
+
+    def test_size_limit(self):
+        with self.iso.open("wb") as file:
+            file.truncate(2**31)
+        self.verify("smaller than 2 GiB")
+
+
+if __name__ == "__main__":
+    unittest.main()

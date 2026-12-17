@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Verify a Stillo image and its .sha256 and .packages sidecars without mounting it."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+GTK = {"stillo-gtk3", "stillo-gtk-layer-shell"}
+STOCK = {"gtk3", "gtk-layer-shell"}
+DESKTOP = {name for name in Path(__file__).with_name("packages.x86_64").read_text().splitlines()
+           if name.startswith("stillo")} - GTK
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def run(*args, discard=False):
+    result = subprocess.run(args, env=dict(os.environ, LC_ALL="C"), stderr=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL if discard else subprocess.PIPE)
+    if result.returncode or (args[0] == "unsquashfs" and result.stderr):
+        error = result.stderr.decode(errors="replace").strip()
+        raise ValueError(f"{args[0]} failed ({result.returncode})\n{error}")
+    return result.stdout
+
+
+def digest(stream, size, algorithm):
+    checksum = hashlib.new(algorithm)
+    while size:
+        data = stream.read(min(size, 1024 * 1024))
+        require(data, f"truncated {stream.name}")
+        checksum.update(data)
+        size -= len(data)
+    return checksum.hexdigest()
+
+
+def media_layout(image):
+    report = run("xorriso", "-indev", image, "-pvd_info", "-report_el_torito", "plain",
+                 "-find", "/stillo", "-type", "f", "-exec", "report_lba", "--").decode()
+    require(re.search(r"^Volume Id\s*:\s*STILLO$", report, re.M), "wrong volume label")
+    for mode in ("BIOS", "UEFI"):
+        require(re.search(rf"^El Torito boot img\s*:\s*\d+\s+{mode}\s+y\b", report, re.M),
+                f"missing {mode} boot image")
+
+    # Read the ISO's actual extents directly. Single-file release images fit in
+    # one ISO9660 extent per file and need no temporary copy of airootfs.sfs.
+    files = {}
+    for line in report.splitlines():
+        if line.startswith("File data lba:"):
+            index, start, blocks, size, path = line.split(":", 1)[1].split(",", 4)
+            path = path.strip().strip("'")
+            start, blocks, size = int(start) * 2048, int(blocks), int(size)
+            require(int(index) == 0 and path not in files and blocks == (size + 2047) // 2048
+                    and start + size <= image.stat().st_size, f"invalid ISO extent for {path}")
+            files[path] = start, size
+    for name in ("boot/x86_64/vmlinuz-linux-lts", "boot/x86_64/initramfs-linux-lts.img",
+                 "version", "pkglist.x86_64.txt", "x86_64/airootfs.sfs", "x86_64/airootfs.sha512"):
+        require(files.get("/stillo/" + name, (0, 0))[1] > 0, f"missing or empty /stillo/{name}")
+    return files
+
+
+def read_media(image):
+    size = image.stat().st_size
+    require(0 < size < 2**31, "ISO must be nonempty and smaller than 2 GiB")
+    with image.open("rb") as stream:
+        checksum = digest(stream, size, "sha256")
+        require(Path(f"{image}.sha256").read_bytes() == f"{checksum}  {image.name}\n".encode(),
+                "ISO SHA-256 or filename mismatch")
+        layout = media_layout(image)
+
+        def read_file(name):
+            start, length = layout["/stillo/" + name]
+            require(length <= 1024 * 1024, f"oversized metadata file {name}")
+            stream.seek(start)
+            return stream.read(length)
+
+        version = read_file("version").decode().strip()
+        require(re.fullmatch(r"\d{4}\.\d{2}\.\d{2}", version)
+                and image.name == f"stillo-{version}-x86_64.iso", "unexpected ISO version or filename")
+        packages = read_file("pkglist.x86_64.txt")
+        require(Path(f"{image}.packages").read_bytes() == packages,
+                ".packages differs from the ISO package list")
+        expected = read_file("x86_64/airootfs.sha512")
+        offset, length = layout["/stillo/x86_64/airootfs.sfs"]
+        stream.seek(offset)
+        sha512 = digest(stream, length, "sha512")
+        require(expected == f"{sha512}  airootfs.sfs\n".encode(), "SquashFS SHA-512 mismatch")
+        return packages.decode(), offset, length
+
+
+def package_versions(pairs):
+    packages = {}
+    for name, version in pairs:
+        require(name not in packages, f"duplicate package {name}")
+        packages[name] = version
+    return packages
+
+
+def check_packages(manifest, directory):
+    packages = package_versions(line.split() for line in manifest.splitlines())
+    require(DESKTOP <= packages.keys(), f"missing desktop packages {sorted(DESKTOP - packages.keys())}")
+    require(len({packages[name] for name in DESKTOP}) == 1, "mixed desktop releases")
+    fork = bool(GTK & packages.keys())
+    if fork:
+        require(GTK <= packages.keys() and not STOCK & packages.keys()
+                and len({packages[name] for name in GTK}) == 1, "missing or mismatched Stillo GTK pair")
+    else:
+        require(STOCK <= packages.keys(), "missing stock GTK pair")
+
+    if directory is not None:
+        archives = set()
+        for archive in sorted(directory.glob("*.pkg.tar.zst")):
+            info = run("bsdtar", "-xOf", archive, ".PKGINFO").decode().splitlines()
+            fields = dict(line.split(" = ", 1) for line in info if " = " in line)
+            name, version = fields.get("pkgname"), fields.get("pkgver")
+            require(name and version and fields.get("arch") in {"x86_64", "any"},
+                    f"invalid metadata in {archive.name}")
+            require(name not in archives, f"duplicate archive for {name}")
+            require(packages.get(name) == version, f"{name} {version} from {archive.name} missing from ISO")
+            if name == "stillo":
+                for dep in GTK:
+                    require((f"depend = {dep}" in info) == fork,
+                            f"desktop dependency on {dep} disagrees with ISO")
+            archives.add(name)
+        missing = (DESKTOP | (GTK if fork else set())) - archives
+        require(not missing, f"missing archives in {directory} for {sorted(missing)}")
+    return packages
+
+
+def check_squashfs(image, offset, length, packages):
+    def squash(*options, paths=(), discard=False):
+        return run("unsquashfs", "-strict-errors", "-o", str(offset), *options, image,
+                   *paths, discard=discard)
+
+    info = squash("-s").decode()
+    size = re.search(r"^Filesystem size (\d+) bytes", info, re.M)
+    require(size and int(size[1]) <= length, "invalid SquashFS size")
+    for setting in ("Compression zstd", "compression-level 16", "Block size 1048576",
+                    "Duplicates are not removed"):
+        require(setting in map(str.strip, info.splitlines()), f"expected SquashFS setting {setting}")
+
+    def cat(path):
+        return squash("-cat", paths=[path])
+
+    require(cat("etc/stillo-live") == b"live\n", "missing Stillo live marker")
+    require(cat("etc/stillo-release") == (packages["stillo"] + "\n").encode(),
+            "live Stillo version differs from manifest")
+    for binary in ("stillo-shell", "stillo-installer"):
+        require(cat("usr/bin/" + binary).startswith(b"\x7fELF"), f"invalid {binary}")
+    # ALPM_DB_VERSION is a regular file. Only package directories have a dash.
+    database = cat("var/lib/pacman/local/*-*/desc").decode()
+    matches = re.findall(r"^%NAME%\n(\S+)\n\n%VERSION%\n(\S+)\n", database, re.M)
+    installed = package_versions(matches)
+    require(installed == packages, "live pacman database differs from manifest")
+
+    # Pseudo-file output streams the tree and every regular file's data,
+    # including fragments, without creating privileged device nodes.
+    squash("-no-progress", "-pf", "-", discard=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("iso", type=Path)
+    parser.add_argument("--packages", type=Path, help="directory of archives selected for this ISO")
+    args = parser.parse_args()
+    try:
+        manifest, offset, length = read_media(args.iso)
+        packages = check_packages(manifest, args.packages)
+        check_squashfs(args.iso, offset, length, packages)
+    except (ValueError, OSError) as exc:
+        sys.exit(f"iso/verify: {exc}")
+    gtk = packages.get("stillo-gtk3", "stock")
+    print(f"Verified {args.iso.name}, Stillo {packages['stillo']}, GTK {gtk}, "
+          f"{len(packages)} packages, full Zstandard SquashFS")
+
+
+if __name__ == "__main__":
+    main()

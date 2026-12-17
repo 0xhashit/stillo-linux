@@ -17,8 +17,8 @@ arch="x86_64"
 kernel_params_x86_64="quiet splash loglevel=3 rd.udev.log_level=3 cow_spacesize=2G"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-# xz with the x86 filter (as archiso's own image uses) keeps the image under 2 GiB, one GitHub release file.
-airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
+# Keep release and lab media on the same live filesystem configuration.
+airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '16' '-b' '1M' '-no-duplicates')
 file_permissions=(
   ["/etc/shadow"]="0:0:400"
   ["/etc/gshadow"]="0:0:400"

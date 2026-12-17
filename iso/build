@@ -9,11 +9,14 @@
 #   iso/build --rebuild    # always rebuild the packages first
 #   iso/build --reuse      # use the newest packages in packaging/arch/out as they are
 #                          # (STILLO_SKIP_PACKAGES=1 does the same)
+#   iso/build --local-only # skip publishing even when a destination is configured
+#   iso/build --gtk-lab    # local test image in iso/out/gtk-lab, requires STILLO_GTK_PACKAGES
+#   iso/build --check-packages  # verify local desktop and GTK archives, then exit
 #
 # The image gets the newest stillo, stillo-terminal, stillo-monitor, stillo-greeter, stillo-calendar, stillo-updates,
 # stillo-drivers, stillo-files, stillo-backup, stillo-notes, stillo-agent and stillo-desktop packages of one build, and the AUR packages in iso/aur (yay). iso/out keeps the three newest images,
 # each with a .sha256 and a .packages list. When iso/publish.conf sets STILLO_PUBLISH_DEST, the image,
-# its .sha256 and .packages are rsynced there after a successful build.
+# its .sha256 and .packages are rsynced there after full image verification.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,43 +26,66 @@ work="$here/work"
 profile="$work/profile"
 out="$here/out"
 pkgdest="$tree/packaging/arch/out"
+if [[ -n ${STILLO_GTK_PACKAGES:-} ]]; then
+    STILLO_GTK_PACKAGES=$(realpath -e "$STILLO_GTK_PACKAGES")
+    export STILLO_GTK_PACKAGES
+fi
 releng=/usr/share/archiso/configs/releng
 names=(stillo stillo-terminal stillo-monitor stillo-greeter stillo-calendar stillo-updates stillo-drivers stillo-files stillo-backup
        stillo-notes stillo-agent stillo-desktop)
 
 packages=auto
+local_only=0
+gtk_lab=0
+check_only=0
 [[ "${STILLO_SKIP_PACKAGES:-}" == 1 ]] && packages=reuse
 for arg in "$@"; do
     case "$arg" in
         --rebuild) packages=rebuild ;;
         --reuse) packages=reuse ;;
-        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --local-only) local_only=1 ;;
+        --gtk-lab) gtk_lab=1; local_only=1 ;;
+        --check-packages) check_only=1 ;;
+        -h|--help) sed '1d; /^set -/q' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $arg (see iso/build --help)" >&2; exit 2 ;;
     esac
 done
 
-if [[ ! -x /usr/bin/mkarchiso ]]; then
+if (( gtk_lab )); then
+    if [[ -z ${STILLO_GTK_PACKAGES:-} ]]; then
+        echo 'Set STILLO_GTK_PACKAGES to the directory containing the matched GTK pair for --gtk-lab.' >&2
+        exit 2
+    fi
+    # Keep same-day release images and their retention queue separate.
+    out="$out/gtk-lab"
+fi
+
+if (( check_only )); then
+    packages=reuse
+elif [[ ! -x /usr/bin/mkarchiso ]]; then
     echo "archiso is not installed. Install it with:  sudo pacman -S --needed archiso" >&2
     exit 1
 fi
-if [[ ! -d "$releng/syslinux" || ! -d "$releng/efiboot" ]]; then
+if (( ! check_only )) && [[ ! -d "$releng/syslinux" || ! -d "$releng/efiboot" ]]; then
     echo "archiso's boot files are missing in $releng" >&2
     exit 1
 fi
 
 # One image build at a time: a second one would delete the first one's work tree.
-mkdir -p "$work"
-exec 8>"$work/.lock"
-if ! flock -n 8; then
-    echo "Another image build is running; waiting for it to finish..." >&2
-    flock 8
-fi
+if (( ! check_only )); then
+    mkdir -p "$work"
+    exec 8>"$work/.lock"
+    if ! flock -n 8; then
+        echo "Another image build is running; waiting for it to finish..." >&2
+        flock 8
+    fi
 
-# The root, the squashfs and the image need about 8 GB at once.
-free_kb=$(df -Pk "$here" | awk 'NR==2 {print $4}')
-if (( free_kb < 8 * 1024 * 1024 )); then
-    echo "Only $((free_kb / 1024)) MB free under $here; the build needs about 8 GB." >&2
-    exit 1
+    # The root, the squashfs and the image need about 8 GB at once.
+    free_kb=$(df -Pk "$here" | awk 'NR==2 {print $4}')
+    if (( free_kb < 8 * 1024 * 1024 )); then
+        echo "Only $((free_kb / 1024)) MB free under $here; the build needs about 8 GB." >&2
+        exit 1
+    fi
 fi
 
 # The version inside a package file name: name-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst
@@ -84,11 +110,32 @@ newest_pkg() {
     printf '%s\n' "$best"
 }
 
-# True when a source file changed after the newest desktop package was built.
+toolkit=()
+if [[ -n ${STILLO_GTK_PACKAGES:-} ]]; then
+    pair=$("$tree/packaging/arch/gtk-pair" "$STILLO_GTK_PACKAGES")
+    mapfile -t toolkit <<< "$pair"
+fi
+
+toolkit_matches() {
+    local metadata
+    metadata=$(bsdtar -xOf "$1" .PKGINFO) || return 1
+    if (( ${#toolkit[@]} )); then
+        grep -Fxq 'depend = stillo-gtk3' <<< "$metadata" &&
+            grep -Fxq 'depend = stillo-gtk-layer-shell' <<< "$metadata"
+    else
+        ! grep -Eq '^depend = stillo-gtk(3|-layer-shell)$' <<< "$metadata"
+    fi
+}
+
+# Changing between stock and fork builds also invalidates the desktop.
 tree_changed() {
     local newest
     newest=$(newest_pkg stillo)
     [[ -z "$newest" ]] && return 0
+    toolkit_matches "$newest" || return 0
+    if (( ${#toolkit[@]} )); then
+        [[ ${toolkit[0]} -nt "$newest" || ${toolkit[1]} -nt "$newest" ]] && return 0
+    fi
     [[ -n $(find "$tree" \
         \( -path "$tree/.vm" -o -path "$tree/.agents" -o -path "$tree/iso" -o -path "$tree/website" \
            -o -path "$tree/build" -o -path "$tree/build-*" -o -path "$tree/packaging/arch/out" \
@@ -105,10 +152,10 @@ if (( build )); then
     echo "== Building Stillo packages from the current tree"
     "$tree/packaging/arch/build-package"
 else
-    echo "== Using the Stillo packages already built (the tree has not changed since)"
+    echo "== Using the Stillo packages already built"
 fi
 
-echo "== Refreshing the image package repository"
+echo "== Checking the image packages"
 picked=()
 version=""
 for name in "${names[@]}"; do
@@ -127,6 +174,16 @@ for name in "${names[@]}"; do
     fi
     picked+=("$file")
 done
+if ! toolkit_matches "${picked[0]}"; then
+    echo 'Desktop GTK dependencies do not match. Set STILLO_GTK_PACKAGES for the fork and rebuild the desktop when switching GTK builds.' >&2
+    exit 1
+fi
+picked+=("${toolkit[@]}")
+if (( check_only )); then
+    printf '%s\n' "${picked[@]}"
+    exit 0
+fi
+echo "== Refreshing the image package repository"
 # AUR packages the image carries (yay), built from the reviewed recipes in iso/aur. A version is built once and
 # kept in work/aur; a new pkgver or pkgrel in the recipe builds again.
 aurdest="$work/aur"
@@ -159,6 +216,10 @@ rm -rf "$profile"
 mkdir -p "$profile"
 cp -a "$releng/syslinux" "$releng/efiboot" "$releng/grub" "$profile/"
 cp -a "$here/profiledef.sh" "$here/packages.x86_64" "$here/airootfs" "$profile/"
+if [[ -z ${STILLO_GTK_PACKAGES:-} ]]; then
+    # Standalone release builders can still use the Arch GTK baseline.
+    sed -i '/^stillo-gtk3$/d; /^stillo-gtk-layer-shell$/d' "$profile/packages.x86_64"
+fi
 # Boot menus shipped with archiso still say Arch Linux, and start linux; the image has only linux-lts.
 while IFS= read -r -d '' file; do
     sed -i -e 's/Arch Linux/Stillo/g' -e 's/vmlinuz-linux\b/vmlinuz-linux-lts/g' \
@@ -180,6 +241,8 @@ ln -sfn /usr/lib/systemd/system/greetd.service "$wants/greetd.service"
 ln -sfn /usr/lib/systemd/system/bluetooth.service "$wants/bluetooth.service"
 ln -sfn /usr/lib/systemd/system/systemd-timesyncd.service "$wants/systemd-timesyncd.service"
 ln -sfn /usr/lib/systemd/system/power-profiles-daemon.service "$wants/power-profiles-daemon.service"
+# The battery in the top bar: upowerd is D-Bus activated, but started at boot it has the charge ready at login.
+ln -sfn /usr/lib/systemd/system/upower.service "$wants/upower.service"
 timers="$profile/airootfs/etc/systemd/system/timers.target.wants"
 mkdir -p "$timers"
 ln -sfn /usr/lib/systemd/system/paccache.timer "$timers/paccache.timer"
@@ -201,14 +264,24 @@ if [[ -d "$work/mkarchiso" ]]; then
     unshare --map-auto --map-root-user -- rm -rf "$work/mkarchiso"
 fi
 mkdir -p "$out"
-mkarchiso -v -w "$work/mkarchiso" -o "$out" "$profile"
-
-iso=$(ls -t "$out"/stillo-*-x86_64.iso | head -n1)
-(cd "$out" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
-pkglist="$work/mkarchiso/iso/stillo/pkglist.x86_64.txt"
-if [[ -f "$pkglist" ]]; then
-    cp -f "$pkglist" "$iso.packages"
+# Keep a same-day image intact until its replacement has passed verification.
+candidate=$(mktemp -d "$out/.stillo.XXXXXXXX")
+trap 'rm -rf -- "$candidate"' EXIT
+mkarchiso -v -w "$work/mkarchiso" -o "$candidate" "$profile"
+images=("$candidate"/stillo-*-x86_64.iso)
+if [[ ${#images[@]} != 1 || ! -f ${images[0]} ]]; then
+    echo "Expected exactly one new Stillo ISO in $candidate" >&2
+    exit 1
 fi
+iso=${images[0]}
+(cd "$candidate" && sha256sum "${iso##*/}" > "${iso##*/}.sha256")
+cp "$work/mkarchiso/iso/stillo/pkglist.x86_64.txt" "$iso.packages"
+echo "== Verifying the image"
+"$here/verify" "$iso" --packages "$repo"
+mv -f -- "$iso.packages" "$iso.sha256" "$iso" "$out/"
+iso="$out/${iso##*/}"
+rmdir "$candidate"
+trap - EXIT
 # Keep the three newest images.
 ls -t "$out"/stillo-*-x86_64.iso | tail -n +4 | while IFS= read -r old; do
     rm -f -- "$old" "$old.sha256" "$old.packages"
@@ -224,13 +297,15 @@ echo "Stillo:  $version"
 echo "Size:    $(du -h "$iso" | cut -f1)"
 echo "Live sign-in, if the desktop is not already open: live / live"
 
+if (( local_only )); then
+    exit 0
+fi
 if [[ -f "$here/publish.conf" ]]; then
     # shellcheck disable=SC1091
     source "$here/publish.conf"
 fi
 if [[ -n "${STILLO_PUBLISH_DEST:-}" ]]; then
     echo "== Publishing to $STILLO_PUBLISH_DEST"
-    publish=("$iso" "$iso.sha256")
-    [[ -f "$iso.packages" ]] && publish+=("$iso.packages")
+    publish=("$iso" "$iso.sha256" "$iso.packages")
     rsync -a --info=progress2 "${publish[@]}" "$STILLO_PUBLISH_DEST"
 fi

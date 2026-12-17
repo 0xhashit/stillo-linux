@@ -1,6 +1,10 @@
 # Live system and the system the installer copies onto the disk.
 # One package name per line. Comments are ignored by mkarchiso.
 
+# Local Stillo GTK pair, selected before dependency resolution by iso/build.
+stillo-gtk3
+stillo-gtk-layer-shell
+
 # Boot and the base Arch system
 base
 # One kernel, long-term support, which the live image boots and the installer keeps by default. The installer
