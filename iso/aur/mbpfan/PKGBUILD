@@ -1,7 +1,7 @@
 # Stillo Linux: fan control for Intel Macs, built from the upstream release (not in the Arch repositories).
 # Written for the image after reading the AUR mbpfan-git recipe; see ../README.md.
 pkgname=mbpfan
-pkgver=2.4.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc='Fan control daemon for Intel Apple MacBooks and iMacs (applesmc + coretemp)'
 arch=('x86_64')
@@ -10,7 +10,7 @@ license=('GPL-3.0-or-later')
 depends=('glibc')
 backup=('etc/mbpfan.conf')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/linux-on-mac/mbpfan/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('e1cdcffaba52be215ae40a8568949190866d500d6ae2a1e96b71ab5372f3580b')
+sha256sums=('39abc610472958b8bfc0812072fc6fc9461bcef5bf0b9d6ece854ecea37f87c5')
 
 build() {
   cd "$pkgname-$pkgver"
