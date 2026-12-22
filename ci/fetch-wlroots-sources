@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Download the pinned archives of vm/guest/wlroots once, for every APT build: fetch-wlroots-sources TREE FOLDER.
 
-The project servers sometimes refuse connections from GitHub for minutes, so each one gets many short attempts.
+The project servers sometimes refuse connections from GitHub for minutes, so each one gets many short attempts
+and a mirror.
 Archives already in FOLDER with the right SHA-256 are kept.
 """
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
+import time
 
 tree, folder = map(Path, sys.argv[1:])
 folder.mkdir(parents=True, exist_ok=True)
@@ -20,9 +23,15 @@ for name, url, digest, _ in rows:
     if archive.exists() and hashlib.sha256(archive.read_bytes()).hexdigest() == digest:
         print(f"{name}: cached")
         continue
-    subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "15",
-                    "--max-time", "120", "--retry", "20", "--retry-delay", "15", "--retry-all-errors",
-                    "--output", archive, url], check=True)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
-        sys.exit(f"{name}: wrong SHA-256")
+    # Buildroot mirrors most of them as <project>/<archive>.
+    mirror = f"https://sources.buildroot.net/{re.sub(r'-[0-9].*', '', archive.name)}/{archive.name}"
+    for attempt in range(20):
+        if attempt:
+            time.sleep(10)
+        if any(subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "15",
+                               "--max-time", "120", "--output", archive, source]).returncode == 0
+               and hashlib.sha256(archive.read_bytes()).hexdigest() == digest for source in (url, mirror)):
+            break
+    else:
+        sys.exit(f"{name}: no source delivers the pinned archive")
     print(f"{name}: downloaded")
