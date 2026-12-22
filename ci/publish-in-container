@@ -45,7 +45,8 @@ fi
 for suite in noble resolute trixie; do
     [[ -d $packages/packages-$suite ]] || continue
     echo "::group::APT repository, $suite"
-    "$tools/apt/build" "$suite" "$packages/packages-$suite"
+    # --ready shows the packages and install steps on stillo.org; it needs the complete set at one version.
+    "$tools/apt/build" "$suite" "$packages/packages-$suite" --ready
     "$tools/apt/publish" "$suite" --yes
     echo "::endgroup::"; published=1
 done
