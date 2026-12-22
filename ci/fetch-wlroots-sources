@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Download the pinned archives of vm/guest/wlroots once, for every APT build: fetch-wlroots-sources TREE FOLDER.
+
+The project servers sometimes refuse connections from GitHub for minutes, so each one gets many short attempts.
+Archives already in FOLDER with the right SHA-256 are kept.
+"""
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+
+tree, folder = map(Path, sys.argv[1:])
+folder.mkdir(parents=True, exist_ok=True)
+rows = [line[1:].split("|") for line in (tree / "vm/guest/wlroots").read_text().splitlines()
+        if line.startswith('"') and "|https://" in line]
+if not rows:
+    sys.exit("No archives found in vm/guest/wlroots")
+for name, url, digest, _ in rows:
+    archive = folder / url.split("/")[-1]
+    if archive.exists() and hashlib.sha256(archive.read_bytes()).hexdigest() == digest:
+        print(f"{name}: cached")
+        continue
+    subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--connect-timeout", "15",
+                    "--max-time", "120", "--retry", "20", "--retry-delay", "15", "--retry-all-errors",
+                    "--output", archive, url], check=True)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+        sys.exit(f"{name}: wrong SHA-256")
+    print(f"{name}: downloaded")

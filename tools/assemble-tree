@@ -31,9 +31,13 @@ trap 'rm -rf "$work"' EXIT
 
 echo "== stillo-desktop"
 clone stillo-desktop "$dest"
+# Which commits this tree is made of.
+sources="$dest/.stillo-sources"
+echo "stillo-desktop $(git -C "$dest" rev-parse HEAD)" > "$sources"
 for app in "${apps[@]}"; do
     echo "== $app"
     clone "$app" "$work/$app"
+    echo "$app $(git -C "$work/$app" rev-parse HEAD)" >> "$sources"
     # Only the folders: each app's README, meson.build and PKGBUILD at the top are for building it on its own.
     for d in src data docs; do
         [[ -d "$work/$app/$d" ]] || continue

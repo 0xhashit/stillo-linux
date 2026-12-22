@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside an archlinux container (privileged) with the assembled tree at /tree:
 # builds every Stillo package, then the ISO, which lands in /tree/iso/out.
+# With STILLO_PACKAGES_ONLY=1 it stops after the packages (packaging/arch/out) and needs no privileges.
 set -euo pipefail
 tree=${1:-/tree}
 
@@ -14,7 +15,9 @@ Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch
 Server = https://ftp.fau.de/archlinux/$repo/os/$arch
 MIRRORS
 sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/' /etc/pacman.conf
-pacman -Syu --noconfirm --needed base-devel git archiso grub sudo rsync python libisoburn libarchive squashfs-tools
+iso_tools=(archiso grub libisoburn squashfs-tools)
+[[ ${STILLO_PACKAGES_ONLY:-} == 1 ]] && iso_tools=()
+pacman -Syu --noconfirm --needed base-devel git sudo rsync python libarchive "${iso_tools[@]}"
 # What the PKGBUILD needs to build (version limits dropped: pacman -S takes names).
 mapfile -t deps < <(cd "$tree/packaging/arch" && bash -c 'source ./PKGBUILD >/dev/null; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' | sed 's/[<>=].*//' | sort -u)
 pacman -S --noconfirm --needed "${deps[@]}"
@@ -25,13 +28,16 @@ id builder >/dev/null 2>&1 || useradd -m builder
 echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
 chown -R builder: "$tree"
 
-echo "::group::ISO verification tests"
-su builder -s /bin/bash -c "'$tree/iso/test-verify'"
-echo "::endgroup::"
+if [[ ${STILLO_PACKAGES_ONLY:-} != 1 ]]; then
+    echo "::group::ISO verification tests"
+    su builder -s /bin/bash -c "'$tree/iso/test-verify'"
+    echo "::endgroup::"
+fi
 
 echo "::group::Stillo packages"
 su builder -c "cd '$tree' && STILLO_JOBS=\$(nproc) packaging/arch/build-package --noconfirm"
 echo "::endgroup::"
+[[ ${STILLO_PACKAGES_ONLY:-} == 1 ]] && exit 0
 
 echo "::group::AUR packages on the image"
 # The same names iso/build looks for in iso/work/aur, so it does not run makepkg as root.

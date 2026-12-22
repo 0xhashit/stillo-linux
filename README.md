@@ -28,6 +28,10 @@ The image lands in `iso/out/`. Details, what is on the image and how to test it 
 
 [Release ISO](.github/workflows/release-iso.yml) does the same on a GitHub runner, inside an Arch Linux container, and publishes the image as a release. A GitHub Release file must be under 2 GiB, so the run stops without publishing when the image is larger. Run it from the Actions tab (it builds `main` of every repository as a pre-release by default) or push a `v*` tag. While the Stillo repositories were private it read them with the secret `STILLO_SOURCES_TOKEN`; with public repositories the secret is optional.
 
+## Package workflow
+
+[Publish packages](.github/workflows/publish-packages.yml) builds every Stillo package for Arch, Ubuntu 24.04, Ubuntu 26.04 and Debian 13 after each push to `main` in any Stillo repository, then signs them and publishes them to the pacman and APT repositories on [stillo.org](https://stillo.org/packages.html). The other repositories only start it. It publishes when the repository variable `STILLO_PUBLISH` is `true`; otherwise the packages can be downloaded from the run.
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). `iso/profiledef.sh` and `iso/airootfs/etc/mkinitcpio.conf.d/archiso.conf` are adapted from archiso's releng profile and stay under GPL-3.0-or-later. The image itself carries the licenses of the Arch Linux packages on it.

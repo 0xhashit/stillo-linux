@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs inside an archlinux container: signs the packages the build jobs made and publishes them.
+#   publish-in-container REPO-TOOLS-CHECKOUT PACKAGES-DIR
+# PACKAGES-DIR holds packages-arch/ and packages-<suite>/, only for the builds that succeeded. From the environment:
+#   STILLO_SIGNING_KEY        the armored secret key made for GitHub (packaging/repo/setup-github)
+#   STILLO_UPLOAD_KEY         an SSH key the server limits to the repository folder
+#   STILLO_UPLOAD_HOST_KEYS   the server's known_hosts lines
+#   STILLO_REPO_DEST          user@server:/   (the folder limit makes / the repository folder)
+set -euo pipefail
+tools=$1 packages=$2
+: "${STILLO_SIGNING_KEY:?missing secret}" "${STILLO_UPLOAD_KEY:?missing secret}"
+: "${STILLO_UPLOAD_HOST_KEYS:?missing secret}" "${STILLO_REPO_DEST:?missing secret}"
+
+pacman-key --init >/dev/null 2>&1
+pacman-key --populate archlinux >/dev/null 2>&1
+pacman -Syu --noconfirm --needed base-devel python libarchive dpkg rsync openssh >/dev/null
+
+# makepkg, which makes the keyring package, refuses root.
+useradd -m publisher
+chown -R publisher: "$tools" "$packages"
+exec runuser -u publisher -- env HOME=/home/publisher bash -s -- "$tools" "$packages" <<'PUBLISH'
+set -euo pipefail
+umask 077
+tools=$1/packaging/repo packages=$2
+mkdir -p ~/gnupg ~/.ssh
+printf '%s\n' "$STILLO_UPLOAD_KEY" > ~/.ssh/upload
+printf '%s\n' "$STILLO_UPLOAD_HOST_KEYS" > ~/.ssh/known_hosts
+export RSYNC_RSH="ssh -i $HOME/.ssh/upload -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+export STILLO_REPO_GNUPGHOME=$HOME/gnupg STILLO_REPO_OUT=$HOME/www
+printf '%s\n' "$STILLO_SIGNING_KEY" | gpg --homedir ~/gnupg --batch --quiet --import
+unset STILLO_SIGNING_KEY STILLO_UPLOAD_KEY STILLO_UPLOAD_HOST_KEYS
+printf 'STILLO_REPO_DEST=%q\n' "$STILLO_REPO_DEST" > "$tools/publish.conf"
+STILLO_REPO_KEY=$(gpg --homedir ~/gnupg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+export STILLO_REPO_KEY
+umask 022
+
+published=0
+if [[ -d $packages/packages-arch ]]; then
+    echo "::group::Arch repository"
+    "$tools/pull"
+    STILLO_ARCH_OUT=$packages/packages-arch "$tools/build-repo"
+    "$tools/publish" --yes
+    echo "::endgroup::"; published=1
+fi
+for suite in noble resolute trixie; do
+    [[ -d $packages/packages-$suite ]] || continue
+    echo "::group::APT repository, $suite"
+    "$tools/apt/build" "$suite" "$packages/packages-$suite"
+    "$tools/apt/publish" "$suite" --yes
+    echo "::endgroup::"; published=1
+done
+((published)) || { echo "::error::No build succeeded, so nothing was published."; exit 1; }
+PUBLISH

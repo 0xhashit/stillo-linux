@@ -1,0 +1,159 @@
+# Builds the newest Stillo packages for Arch, Ubuntu and Debian from all the public Stillo repositories, signs them
+# and publishes them to https://stillo.org/repo/ (pacman) and https://stillo.org/repo/apt/ (APT).
+#
+# A push to main here starts it, and so does a push to main in any app repository: their "Publish packages" workflow
+# dispatches this one. Every package is built from the same sources in one go, because they share one source tree.
+# Pushes a few minutes apart become one run.
+#
+# The publish job runs only when the repository variable STILLO_PUBLISH is "true". Without it this is a build check,
+# and the packages can be downloaded from the run. The signing key and the upload login are secrets of the
+# "package-repo" environment, which only main can use. No job here runs for pull requests.
+name: Publish packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: What started this (repository and commit)
+        default: started by hand
+
+run-name: Publish packages (${{ inputs.source || github.sha }})
+
+permissions:
+  contents: read
+
+jobs:
+  # A newer push replaces a run that is still waiting or building. One that is already publishing finishes first.
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: packages-sources
+      cancel-in-progress: true
+    steps:
+      - name: Wait for pushes to the other repositories
+        if: github.event_name == 'push' || inputs.source != 'started by hand'
+        run: sleep 180
+      - uses: actions/checkout@v7
+        with:
+          path: stillo-linux
+          persist-credentials: false
+      - name: Assemble the source tree
+        run: |
+          stillo-linux/tools/assemble-tree "$PWD/tree"
+          { echo "Sources:"; echo; sed 's/^/- /' tree/.stillo-sources; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore the pinned wlroots sources
+        uses: actions/cache@v6
+        with:
+          path: wlroots-src
+          key: wlroots-src-${{ hashFiles('tree/vm/guest/wlroots') }}
+      - name: Fetch the wlroots sources that are missing
+        run: |
+          stillo-linux/ci/fetch-wlroots-sources tree wlroots-src
+          tar --exclude=.git -czf sources.tar.gz tree wlroots-src
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sources
+          path: sources.tar.gz
+          retention-days: 7
+
+  arch:
+    needs: sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: packages-arch
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: stillo-linux
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+      - name: Build the packages (Arch container)
+        run: |
+          tar -xzf sources.tar.gz
+          docker run --rm -e STILLO_PACKAGES_ONLY=1 -v "$PWD:/w" archlinux:latest \
+            bash /w/stillo-linux/ci/build-in-container /w/tree
+          ls -l tree/packaging/arch/out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-arch
+          path: tree/packaging/arch/out/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+  apt:
+    needs: sources
+    # The build host only bootstraps; each suite compiles in its own root of that release.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [noble, resolute, trixie]
+    concurrency:
+      group: packages-apt-${{ matrix.suite }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sources
+      - run: tar -xzf sources.tar.gz
+      - name: Build the packages (${{ matrix.suite }})
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends debootstrap ubuntu-keyring debian-archive-keyring
+          # Where the build looks for archives before it downloads them. It checks their SHA-256 again.
+          sudo mkdir -p /var/cache/fagran-lab
+          sudo cp -r wlroots-src /var/cache/fagran-lab/
+          sudo STILLO_JOBS="$(nproc)" tree/packaging/debian/build-root "${{ matrix.suite }}"
+          ls -l "tree/packaging/debian/out/${{ matrix.suite }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.suite }}
+          path: tree/packaging/debian/out/${{ matrix.suite }}/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [sources, arch, apt]
+    # A distribution whose build failed is left as it was and the others still go out; the run shows the failure.
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'cancelled') && needs.sources.result == 'success'
+      && vars.STILLO_PUBLISH == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: package-repo
+    concurrency:
+      group: packages-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: stillo-linux
+          persist-credentials: false
+      - name: Get the repository tools
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/stillo-repo-tools
+          ssh-key: ${{ secrets.STILLO_REPO_TOOLS_KEY }}
+          path: stillo-repo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: packages
+      - name: Sign and publish
+        env:
+          STILLO_SIGNING_KEY: ${{ secrets.STILLO_SIGNING_KEY }}
+          STILLO_UPLOAD_KEY: ${{ secrets.STILLO_UPLOAD_KEY }}
+          STILLO_UPLOAD_HOST_KEYS: ${{ secrets.STILLO_UPLOAD_HOST_KEYS }}
+          STILLO_REPO_DEST: ${{ secrets.STILLO_REPO_DEST }}
+        run: |
+          docker run --rm -e STILLO_SIGNING_KEY -e STILLO_UPLOAD_KEY -e STILLO_UPLOAD_HOST_KEYS -e STILLO_REPO_DEST \
+            -v "$PWD:/w" archlinux:latest bash /w/stillo-linux/ci/publish-in-container /w/stillo-repo-tools /w/packages
