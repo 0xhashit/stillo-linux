@@ -13,7 +13,7 @@ dest=${1:?usage: tools/assemble-tree <dir>}
 owner=${STILLO_OWNER:-0xhashit}
 ref=${STILLO_REF:-main}
 here=$(cd "$(dirname "$0")/.." && pwd)
-apps=(stillo-files stillo-monitor stillo-terminal stillo-backup stillo-agent stillo-drivers)
+apps=(stillo-files stillo-mail stillo-monitor stillo-terminal stillo-backup stillo-agent stillo-drivers)
 
 git_auth=()
 if [[ -n "${STILLO_SOURCES_TOKEN:-}" ]]; then
