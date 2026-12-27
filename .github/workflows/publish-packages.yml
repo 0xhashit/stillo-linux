@@ -109,8 +109,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends debootstrap ubuntu-keyring debian-archive-keyring
           # Where the build looks for archives before it downloads them. It checks their SHA-256 again.
-          sudo mkdir -p /var/cache/fagran-lab
-          sudo cp -r wlroots-src /var/cache/fagran-lab/
+          sudo mkdir -p /var/cache/stillo-lab
+          sudo cp -r wlroots-src /var/cache/stillo-lab/
           sudo STILLO_JOBS="$(nproc)" tree/packaging/debian/build-root "${{ matrix.suite }}"
           ls -l "tree/packaging/debian/out/${{ matrix.suite }}"
       - uses: actions/upload-artifact@v7
