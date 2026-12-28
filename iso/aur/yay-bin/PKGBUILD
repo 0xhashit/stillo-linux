@@ -1,6 +1,6 @@
 # Maintainer: Jguer <pkgbuilds at jguer.space>
 pkgname=yay-bin
-pkgver=13.1.0
+pkgver=13.1.1
 pkgrel=1
 pkgdesc="Yet another yogurt. Pacman wrapper and AUR helper written in go. Pre-compiled."
 arch=('x86_64' 'aarch64' 'armv7h')
@@ -21,9 +21,9 @@ source_x86_64=("https://github.com/Jguer/yay/releases/download/v${pkgver}/${pkgn
 source_aarch64=("https://github.com/Jguer/yay/releases/download/v${pkgver}/${pkgname/-bin/}_${pkgver}_aarch64.tar.gz")
 source_armv7h=("https://github.com/Jguer/yay/releases/download/v${pkgver}/${pkgname/-bin/}_${pkgver}_armv7h.tar.gz")
 
-sha256sums_x86_64=('18acab0ff3aa3927eba21cd774bac52cfd6dd366dc68b0d1a12b10120190cd3c')
-sha256sums_aarch64=('be9bde82b0ae601365bf38515a4bfe60840a0b9945994cc8631a974c0492aa2c')
-sha256sums_armv7h=('92b4efa177c5820ce849b7933d67cff297b1a671c3a55580a83eaf030763077d')
+sha256sums_x86_64=('6b18501c6e6118d09581c7e96a798a658d8c368d18e244b7d1e8c95094d4d623')
+sha256sums_aarch64=('752119107937d377b212351ca386127e99738096f80a37e584a28f7311756598')
+sha256sums_armv7h=('523362145b23e3e01614f08e705b64c05273f62804561a084c8a29a008c2a4f4')
 
 package() {
   _output="${srcdir}/${pkgname/-bin/}_${pkgver}_${CARCH}"
