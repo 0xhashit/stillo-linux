@@ -41,6 +41,8 @@ jobs:
           path: stillo-linux
           persist-credentials: false
       - name: Assemble the source tree
+        env:
+          STILLO_OWNER: ${{ github.repository_owner }}
         run: |
           stillo-linux/tools/assemble-tree "$PWD/tree"
           { echo "Sources:"; echo; sed 's/^/- /' tree/.stillo-sources; } >> "$GITHUB_STEP_SUMMARY"

@@ -10,7 +10,7 @@
 set -euo pipefail
 
 dest=${1:?usage: tools/assemble-tree <dir>}
-owner=${STILLO_OWNER:-0xhashit}
+owner=${STILLO_OWNER:-stillo-org}
 ref=${STILLO_REF:-main}
 here=$(cd "$(dirname "$0")/.." && pwd)
 apps=(stillo-files stillo-mail stillo-monitor stillo-terminal stillo-backup stillo-agent stillo-drivers)
@@ -34,6 +34,11 @@ clone stillo-desktop "$dest"
 # Which commits this tree is made of.
 sources="$dest/.stillo-sources"
 echo "stillo-desktop $(git -C "$dest" rev-parse HEAD)" > "$sources"
+# Older desktop trees already contain Notes. Keep them buildable during the split.
+if [[ ! -f "$dest/src/notes/meson.build" ]] || GIT_TERMINAL_PROMPT=0 git "${git_auth[@]}" ls-remote --exit-code \
+        "https://github.com/$owner/stillo-notes.git" "refs/heads/$ref" "refs/tags/$ref" >/dev/null 2>&1; then
+    apps+=(stillo-notes)
+fi
 for app in "${apps[@]}"; do
     echo "== $app"
     clone "$app" "$work/$app"
@@ -41,7 +46,8 @@ for app in "${apps[@]}"; do
     # Only the folders: each app's README, meson.build and PKGBUILD at the top are for building it on its own.
     for d in src data docs; do
         [[ -d "$work/$app/$d" ]] || continue
-        rsync -a --exclude=/readme "$work/$app/$d/" "$dest/$d/"
+        # Standalone repos carry a copy of the pages. Settings owns the combined tree's copy.
+        rsync -a --exclude=/settings/ --exclude=/readme "$work/$app/$d/" "$dest/$d/"
     done
 done
 echo "== stillo-linux (iso/)"

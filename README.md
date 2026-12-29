@@ -2,7 +2,7 @@
 
 # Stillo Linux
 
-The Stillo installation image: an Arch Linux based live system that boots straight into the [Stillo desktop](https://github.com/0xhashit/stillo-desktop) and opens the Stillo installer. It carries Firefox, the Stillo apps, yay for the AUR, media codecs and Stillo's automatic updates, drivers and backups. The image is about 1.7 GB and boots with the LTS kernel; the newest kernel, CJK fonts and the Wi-Fi headers for older Macs are downloaded during installation when you choose them.
+The Stillo installation image: an Arch Linux based live system that boots straight into the [Stillo desktop](https://github.com/stillo-org/stillo-desktop) and opens the Stillo installer. It carries Firefox, the Stillo apps, yay for the AUR, media codecs and Stillo's automatic updates, drivers and backups. The image is about 1.7 GB and boots with the LTS kernel; the newest kernel, CJK fonts and the Wi-Fi headers for older Macs are downloaded during installation when you choose them.
 
 ![The installer](docs/readme/st-installer.webp)
 
@@ -12,7 +12,7 @@ The Stillo installation image: an Arch Linux based live system that boots straig
 
 ## Download
 
-Get the newest image from [Releases](https://github.com/0xhashit/stillo-linux/releases/latest) or [stillo.org](https://stillo.org/download.html): one `.iso` file with a `.sha256` file. Check the download with `sha256sum -c stillo-*.iso.sha256`, then write it to a USB stick or boot it in a VM. You need 2 GB of memory (4 GB works best) and a 10 GB disk.
+Get the newest image from [Releases](https://github.com/stillo-org/stillo-linux/releases/latest) or [stillo.org](https://stillo.org/download.html): one `.iso` file with a `.sha256` file. Check the download with `sha256sum -c stillo-*.iso.sha256`, then write it to a USB stick or boot it in a VM. You need 2 GB of memory (4 GB works best) and a 10 GB disk.
 
 ## Building
 
